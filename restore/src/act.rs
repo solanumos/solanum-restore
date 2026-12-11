@@ -87,18 +87,22 @@ pub fn take(words: &[&str], events: bool) -> Done {
     helper("take", &[words], events)
 }
 
-fn typed(lines: &[String], ask: &str, events: bool) -> String {
-    if events {
-        for line in lines {
-            events::send(&Event::new(Kind::Text, line));
+fn tell(lines: &[String], events: bool) {
+    for line in lines {
+        match events {
+            true => events::send(&Event::new(Kind::Text, line)),
+            false => println!("{line}"),
         }
+    }
+}
+
+fn typed(lines: &[String], ask: &str, events: bool) -> String {
+    tell(lines, events);
+    if events {
         return match events::ask(&Event::new(Kind::Input, ask)) {
             Answer::Given(text) => text,
             Answer::Stopped => String::new(),
         };
-    }
-    for line in lines {
-        println!("{line}");
     }
     print!("{ask} ");
     let _ = io::stdout().flush();
@@ -114,8 +118,15 @@ pub fn back(text: &str, anyway: bool, events: bool) -> Done {
         Ok(seen) => seen.lines(),
         Err(why) => vec![why.clone()],
     };
+    let risk = seen.as_ref().ok().and_then(|seen| seen.kernel.as_deref());
+    if risk.is_some() && !anyway {
+        tell(&lines, events);
+        return Err(t(
+            "Restore point %d may not start as it is, so going back to it needs solanum-restore back %d --anyway. Nothing changed.",
+            &[&number, &number],
+        ));
+    }
     if anyway {
-        let risk = seen.as_ref().ok().and_then(|seen| seen.kernel.as_deref());
         lines.push(match risk {
             Some(risk) => t(
                 "This is crucial: %s Going back anyway means you accept that risk.",
