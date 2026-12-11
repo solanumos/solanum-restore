@@ -1,0 +1,44 @@
+mod work;
+
+use std::process::ExitCode;
+
+use solanum_common::privilege::Helper;
+use solanum_common::words::{self, t};
+
+const NUMBER: &str = "[1-9][0-9]{0,5}";
+const WORDS: &str = "[^\\x00-\\x1f\\x7f]{1,80}";
+const SMALL: &str = "[0-9]{1,3}";
+
+fn main() -> ExitCode {
+    words::start("solanum-restore");
+    Helper::new("restore")
+        .verb("take", WORDS, work::take)
+        .takes(0..=1)
+        .kept()
+        .describe(
+            &t("Take a restore point", &[]),
+            &t("Taking a restore point needs an administrator", &[]),
+        )
+        .verb("delete", NUMBER, work::delete)
+        .takes(1..=20)
+        .kept()
+        .describe(
+            &t("Delete restore points", &[]),
+            &t("Deleting restore points needs an administrator", &[]),
+        )
+        .verb("keep", "daily", work::keep)
+        .then(SMALL)
+        .then("weekly")
+        .then(SMALL)
+        .then("monthly")
+        .then(SMALL)
+        .kept()
+        .describe(
+            &t("Change how many automatic restore points are kept", &[]),
+            &t(
+                "Changing how many restore points are kept needs an administrator",
+                &[],
+            ),
+        )
+        .serve()
+}
