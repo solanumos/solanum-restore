@@ -180,6 +180,12 @@ pub fn put_back(number: &str, path: &str, copy: bool) -> Done {
             &[&path, &number],
         ));
     }
+    if linked(&home, &relative, false) {
+        return Err(t(
+            "%s goes through a link in your home, so it wasn't put back",
+            &[&path],
+        ));
+    }
     let mut target = home.join(&relative);
     let mut aside = None;
     if copy {
