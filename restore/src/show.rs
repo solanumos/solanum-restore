@@ -1,8 +1,10 @@
 use std::process::ExitCode;
 
 use restore_points::compare::{self, Comparison};
+use restore_points::label;
 use restore_points::layout::{self, Layout};
 use restore_points::list::{self, ROOT, Row};
+use restore_points::old;
 use serde_json::json;
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED};
@@ -38,6 +40,8 @@ pub fn list(json: bool) -> Done {
     let rows = rows()?;
     let went_back = layout::went_back();
     let restart = restart();
+    let olds = old::read();
+    let before = t("The system before you went back", &[]);
     if json {
         let points: Vec<_> = rows
             .iter()
@@ -46,10 +50,14 @@ pub fn list(json: bool) -> Done {
                     "kind": row.why.word(), "label": row.label(), "packages": row.packages})
             })
             .collect();
+        let olds: Vec<_> = olds
+            .iter()
+            .map(|old| json!({"name": old.name, "date": old.date, "label": before}))
+            .collect();
         let restarts = restart.is_some();
         println!(
             "{}",
-            json!({"went_back": went_back, "restart": restarts, "points": points})
+            json!({"went_back": went_back, "restart": restarts, "points": points, "old_systems": olds})
         );
         return Ok(ExitCode::SUCCESS);
     }
@@ -61,6 +69,10 @@ pub fn list(json: bool) -> Done {
     }
     for row in &rows {
         println!("{}", row.line());
+    }
+    for old in olds.iter().rev() {
+        let date = label::short(&old.date);
+        println!("{:>5}  {date}  {before}: {}", "", old.name);
     }
     Ok(ExitCode::SUCCESS)
 }

@@ -21,7 +21,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "{}",
         t(
-            "usage: solanum-restore [list | compare N | take [WORDS] | back N [--anyway] | delete N… | keep daily N weekly N monthly N | on | off | setup | home list | home files N [PATH] | home put-back N PATH [--copy] | bar] [--json] [--events]",
+            "usage: solanum-restore [list | compare N | take [WORDS] | back N [--anyway] | delete N… | delete @-OLD | keep daily N weekly N monthly N | on | off | setup | home list | home files N [PATH] | home put-back N PATH [--copy] | bar] [--json] [--events]",
             &[]
         )
     );
@@ -42,6 +42,7 @@ fn main() -> ExitCode {
         ["compare", number] => show::compare(number, json, events),
         ["take", words @ ..] => act::take(words, events),
         ["back", number] => act::back(number, anyway, events),
+        ["delete", name] if name.starts_with("@-") => act::helper("delete-old", &[name], events),
         ["delete", numbers @ ..] if !numbers.is_empty() => act::helper("delete", numbers, events),
         ["keep", "daily", daily, "weekly", weekly, "monthly", monthly] => {
             let args = ["daily", daily, "weekly", weekly, "monthly", monthly];
