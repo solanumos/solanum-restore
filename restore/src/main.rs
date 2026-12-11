@@ -1,3 +1,4 @@
+mod act;
 mod show;
 
 use std::env;
@@ -16,7 +17,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "{}",
         t(
-            "usage: solanum-restore [list | compare N] [--json] [--events]",
+            "usage: solanum-restore [list | compare N | take [WORDS] | back N [--anyway] | delete N… | keep daily N weekly N monthly N | on | off] [--json] [--events]",
             &[]
         )
     );
@@ -28,10 +29,19 @@ fn main() -> ExitCode {
     let mut args: Vec<String> = env::args().skip(1).collect();
     let json = flag(&mut args, "--json");
     let events = flag(&mut args, "--events");
+    let anyway = flag(&mut args, "--anyway");
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let done = match words.as_slice() {
         [] | ["list"] => show::list(json),
         ["compare", number] => show::compare(number, json, events),
+        ["take", words @ ..] => act::take(words, events),
+        ["back", number] => act::back(number, anyway, events),
+        ["delete", numbers @ ..] if !numbers.is_empty() => act::helper("delete", numbers, events),
+        ["keep", "daily", daily, "weekly", weekly, "monthly", monthly] => {
+            let args = ["daily", daily, "weekly", weekly, "monthly", monthly];
+            act::helper("keep", &args, events)
+        }
+        [on @ ("on" | "off")] => act::helper("switch", &[on], events),
         _ => return usage(),
     };
     match done {
