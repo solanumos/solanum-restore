@@ -1,6 +1,6 @@
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::fs as files;
@@ -11,6 +11,16 @@ use crate::top;
 
 pub const STAGING: &str = "@-going-back";
 const JOURNAL: &str = ".solanum-restore";
+const QUIET: [libc::c_int; 8] = [
+    libc::SIGINT,
+    libc::SIGTERM,
+    libc::SIGHUP,
+    libc::SIGQUIT,
+    libc::SIGPIPE,
+    libc::SIGTSTP,
+    libc::SIGTTIN,
+    libc::SIGTTOU,
+];
 
 struct Journal {
     number: u32,
@@ -133,4 +143,69 @@ pub fn recover(top: &Path, running: u64) -> Result<Recovered, String> {
         ),
     );
     Ok(Recovered::Finished(number))
+}
+
+pub fn point(number: u32) -> PathBuf {
+    Path::new("/.snapshots")
+        .join(number.to_string())
+        .join("snapshot")
+}
+
+fn free(top: &Path, base: &str) -> String {
+    let mut name = base.to_string();
+    let mut count = 1;
+    while fs::symlink_metadata(top.join(&name)).is_ok() {
+        count += 1;
+        name = format!("{base}-{count}");
+    }
+    name
+}
+
+pub fn go(top: &Path, number: u32, running: u64) -> Result<(), String> {
+    let (root, staging) = (top.join(NAME), top.join(STAGING));
+    if fs::symlink_metadata(&staging).is_ok() {
+        return Err(t(
+            "%s is in the way on the disk's top, so nothing was changed",
+            &[&STAGING],
+        ));
+    }
+    let _hold = events::hold();
+    for signal in QUIET {
+        unsafe { libc::signal(signal, libc::SIG_IGN) };
+    }
+    let kept = free(top, &format!("{NAME}-{}", top::stamp()));
+    let text = format!("number {number}\nold {running}\nkept {kept}\n");
+    files::install(&top.join(JOURNAL), text.as_bytes(), 0o600)
+        .map_err(|error| t("Can't write the journal of going back: %s", &[&error]))?;
+    let journal = Journal {
+        number,
+        old: running,
+        kept,
+    };
+    let (from, to) = (point(number), staging.to_string_lossy().into_owned());
+    let swapped = (|| {
+        say(Kind::Busy, &t("Copying restore point %d", &[&number]));
+        top::btrfs(&["subvolume", "snapshot", &from.to_string_lossy(), &to])?;
+        top::sync(top)?;
+        say(Kind::Busy, &t("Putting it in place of the system", &[]));
+        top::exchange(&staging, &root)
+            .map_err(|error| t("Can't swap in restore point %d: %s", &[&number, &error]))?;
+        top::sync(top)?;
+        say(
+            Kind::Busy,
+            &t("Keeping the old system as %s", &[&journal.kept]),
+        );
+        top::rename(&staging, &top.join(&journal.kept)).map_err(|error| {
+            t(
+                "Can't keep the old system as %s: %s",
+                &[&journal.kept, &error],
+            )
+        })?;
+        top::sync(top)?;
+        finish(top, &journal, running)
+    })();
+    if swapped.is_err() {
+        let _ = recover(top, running);
+    }
+    swapped
 }

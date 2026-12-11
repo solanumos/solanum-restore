@@ -1,3 +1,4 @@
+mod back;
 mod work;
 
 use std::process::ExitCode;
@@ -18,6 +19,19 @@ fn main() -> ExitCode {
         .describe(
             &t("Take a restore point", &[]),
             &t("Taking a restore point needs an administrator", &[]),
+        )
+        .verb("back", NUMBER, |call| back::back(call, false))
+        .describe(
+            &t("Go back to a restore point", &[]),
+            &t("Going back to a restore point needs an administrator", &[]),
+        )
+        .verb("back-anyway", NUMBER, |call| back::back(call, true))
+        .describe(
+            &t("Go back to a restore point anyway", &[]),
+            &t(
+                "Going back to a restore point that may not start needs an administrator",
+                &[],
+            ),
         )
         .verb("delete", NUMBER, work::delete)
         .takes(1..=20)
