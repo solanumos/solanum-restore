@@ -233,13 +233,23 @@ fn systemctl(args: &[&str]) -> Result<(), String> {
     }
 }
 
-fn timers(on: bool) -> Result<(), String> {
-    let mut args = vec![if on { "enable" } else { "disable" }];
-    if Path::new("/run/systemd/system").exists() {
-        args.push("--now");
+fn timers(boot: bool) -> Result<(), String> {
+    let now = Path::new("/run/systemd/system").exists();
+    let (mut on, mut off) = (vec!["enable"], vec!["disable"]);
+    if now {
+        on.push("--now");
+        off.push("--now");
     }
-    args.extend(&TIMERS[..if on { 3 } else { 2 }]);
-    systemctl(&args)
+    on.extend([TIMERS[0], TIMERS[2]]);
+    match boot {
+        true => on.push(TIMERS[1]),
+        false => off.push(TIMERS[1]),
+    }
+    systemctl(&on)?;
+    if !boot {
+        systemctl(&off)?;
+    }
+    Ok(())
 }
 
 pub fn switch(call: &Call) -> Done {
@@ -256,9 +266,13 @@ pub fn switch(call: &Call) -> Done {
     timers(on)?;
     say(
         Kind::Ok,
-        &match on {
-            true => t("Restore points are on", &[]),
-            false => t("Restore points are off", &[]),
+        &match (on, list::configured(HOME)) {
+            (true, _) => t("Restore points are on", &[]),
+            (false, true) => t(
+                "Restore points are off. /home keeps its hourly snapshots.",
+                &[],
+            ),
+            (false, false) => t("Restore points are off", &[]),
         },
     );
     Ok(())
