@@ -24,10 +24,8 @@ const TIMERS: [&str; 3] = [
     "snapper-boot.timer",
     "snapper-cleanup.timer",
 ];
-const ROOT_SETTINGS: [&str; 16] = [
+const ROOT_SETTINGS: [&str; 14] = [
     "set-config",
-    "SUBVOLUME=/",
-    "FSTYPE=btrfs",
     "ALLOW_GROUPS=sudo",
     "SYNC_ACL=yes",
     "TIMELINE_CREATE=yes",
@@ -134,7 +132,18 @@ fn root_config() -> Result<bool, String> {
         }
         names.join(" ")
     })?;
-    list::local(ROOT, &ROOT_SETTINGS).map(|_| true)
+    if let Err(why) = list::local(ROOT, &ROOT_SETTINGS) {
+        let _ = fs::remove_file(&path);
+        let _ = defaults("SNAPPER_CONFIGS", |was| {
+            let names: Vec<&str> = was
+                .split_whitespace()
+                .filter(|name| *name != ROOT)
+                .collect();
+            names.join(" ")
+        });
+        return Err(why);
+    }
+    Ok(true)
 }
 
 fn timers(on: bool) -> Result<(), String> {

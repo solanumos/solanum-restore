@@ -78,7 +78,10 @@ pub fn config(layout: &Layout) -> Result<(), String> {
     }
     if !list::configured(HOME) {
         list::local(HOME, &["create-config", "--fstype", "btrfs", "/home"])?;
-        list::local(HOME, &SETTINGS)?;
+        if let Err(why) = list::local(HOME, &SETTINGS) {
+            let _ = list::local(HOME, &["delete-config"]);
+            return Err(why);
+        }
     }
     for person in people() {
         for name in LEFT_OUT {
