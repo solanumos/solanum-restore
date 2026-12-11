@@ -3,6 +3,7 @@ pub mod kernel;
 pub mod label;
 pub mod layout;
 pub mod list;
+pub mod top;
 
 pub const LONGEST: usize = 6;
 
