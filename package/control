@@ -1,0 +1,13 @@
+Package: solanum-restore
+Architecture: any
+Maintainer: Ahmadlolbit <ahmadyassin714@gmail.com>
+Depends: ${shlibs:Depends}, snapper, btrfs-progs, pkexec
+Recommends: solanum-grub-btrfs
+Section: admin
+Priority: optional
+Homepage: https://github.com/solanumos/solanum-restore
+Description: Restore points of the system, from snapper on btrfs
+ Takes restore points of the system, compares one with today and goes back
+ to it by two renames, keeping the old system; deletes old automatic ones
+ when the disk fills; and puts back a lost file from the hourly snapshots
+ of /home.
