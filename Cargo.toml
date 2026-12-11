@@ -1,5 +1,5 @@
 [workspace]
-members = ["points", "helper"]
+members = ["points", "helper", "restore"]
 resolver = "3"
 
 [workspace.package]
