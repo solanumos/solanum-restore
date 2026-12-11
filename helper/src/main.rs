@@ -9,7 +9,7 @@ use solanum_common::privilege::Helper;
 use solanum_common::words::{self, t};
 
 const NUMBER: &str = "[1-9][0-9]{0,5}";
-const WORDS: &str = "[^\\x00-\\x1f\\x7f]{1,80}";
+const WORDS: &str = "[^\\x00-\\x1f\\x7f-\\x9f\\x{061C}\\x{200E}\\x{200F}\\x{202A}-\\x{202E}\\x{2066}-\\x{2069}]{1,80}";
 const SMALL: &str = "[0-9]{1,3}";
 const OLD: &str = "@-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}\\.[0-9]{2}(-[0-9]{1,3})?";
 
