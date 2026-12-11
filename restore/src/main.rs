@@ -1,6 +1,7 @@
 mod act;
 mod home;
 mod show;
+mod tell;
 
 use std::env;
 use std::process::ExitCode;
@@ -18,7 +19,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "{}",
         t(
-            "usage: solanum-restore [list | compare N | take [WORDS] | back N [--anyway] | delete N… | keep daily N weekly N monthly N | on | off | home list | home files N [PATH] | home put-back N PATH [--copy]] [--json] [--events]",
+            "usage: solanum-restore [list | compare N | take [WORDS] | back N [--anyway] | delete N… | keep daily N weekly N monthly N | on | off | home list | home files N [PATH] | home put-back N PATH [--copy] | bar] [--json] [--events]",
             &[]
         )
     );
@@ -48,6 +49,8 @@ fn main() -> ExitCode {
         ["home", "files", number] => home::files(number, "", json),
         ["home", "files", number, path] => home::files(number, path, json),
         ["home", "put-back", number, path] => home::put_back(number, path, copy),
+        ["bar"] => tell::bar(),
+        ["notice"] => tell::notice(),
         _ => return usage(),
     };
     match done {
