@@ -1,4 +1,5 @@
 mod back;
+mod setup;
 mod work;
 
 use std::process::ExitCode;
@@ -13,6 +14,12 @@ const SMALL: &str = "[0-9]{1,3}";
 fn main() -> ExitCode {
     words::start("solanum-restore");
     Helper::new("restore")
+        .verb("setup", WORDS, setup::setup)
+        .takes(0..=1)
+        .describe(
+            &t("Set up restore points", &[]),
+            &t("Setting up restore points needs an administrator", &[]),
+        )
         .verb("take", WORDS, work::take)
         .takes(0..=1)
         .kept()

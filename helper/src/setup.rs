@@ -1,0 +1,159 @@
+use std::fs::{self, DirBuilder};
+use std::io;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::Path;
+
+use restore_points::layout::{self, Layout};
+use restore_points::list::{self, ROOT};
+use restore_points::swap;
+use restore_points::top;
+use solanum_common::events::Kind;
+use solanum_common::fs as files;
+use solanum_common::privilege::Call;
+use solanum_common::words::t;
+
+use crate::work::{self, Done, say};
+
+const SNAPSHOTS: &str = "@snapshots";
+const FSTAB: &str = "/etc/fstab";
+const DEFAULTS: &str = "/etc/default/snapper";
+const TEMPLATE: &str = "/usr/share/snapper/config-templates/default";
+const ROOT_SETTINGS: [&str; 16] = [
+    "set-config",
+    "SUBVOLUME=/",
+    "FSTYPE=btrfs",
+    "ALLOW_GROUPS=sudo",
+    "SYNC_ACL=yes",
+    "TIMELINE_CREATE=yes",
+    "TIMELINE_CLEANUP=yes",
+    "TIMELINE_LIMIT_HOURLY=0",
+    "TIMELINE_LIMIT_DAILY=7",
+    "TIMELINE_LIMIT_WEEKLY=4",
+    "TIMELINE_LIMIT_MONTHLY=3",
+    "TIMELINE_LIMIT_YEARLY=0",
+    "NUMBER_CLEANUP=yes",
+    "NUMBER_LIMIT=10",
+    "NUMBER_LIMIT_IMPORTANT=5",
+    "EMPTY_PRE_POST_CLEANUP=yes",
+];
+
+fn failed(what: &str) -> impl Fn(io::Error) -> String + '_ {
+    move |error| t("Can't change %s: %s", &[&what, &error])
+}
+
+pub fn defaults(key: &str, value: impl Fn(&str) -> String) -> Result<(), String> {
+    let old = fs::read_to_string(DEFAULTS).unwrap_or_default();
+    let prefix = format!("{key}=");
+    let mut found = false;
+    let mut lines = Vec::new();
+    for line in old.lines() {
+        match line.strip_prefix(&prefix) {
+            Some(was) if !found => {
+                found = true;
+                lines.push(format!("{prefix}\"{}\"", value(was.trim_matches('"'))));
+            }
+            _ => lines.push(line.to_string()),
+        }
+    }
+    if !found {
+        lines.push(format!("{prefix}\"{}\"", value("")));
+    }
+    let new = lines.join("\n") + "\n";
+    if new == old {
+        return Ok(());
+    }
+    files::write(Path::new(DEFAULTS), new.as_bytes()).map_err(failed(DEFAULTS))
+}
+
+fn snapshots(layout: &Layout) -> Result<(), String> {
+    let folder = Path::new("/.snapshots");
+    if layout.snapshots_apart {
+        return Ok(());
+    }
+    if fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some()) {
+        return Err(t(
+            "/.snapshots already holds something, so nothing was changed",
+            &[],
+        ));
+    }
+    let Some((spec, options)) = layout::fstab_root() else {
+        return Err(t("/etc/fstab has no line for /", &[]));
+    };
+    let fstab = fs::read_to_string(FSTAB).map_err(failed(FSTAB))?;
+    let listed = fstab.lines().any(|line| {
+        !line.trim_start().starts_with('#') && line.split_whitespace().nth(1) == Some("/.snapshots")
+    });
+    if !listed {
+        let options: Vec<String> = options
+            .split(',')
+            .map(|option| match option.starts_with("subvol=") {
+                true => format!("subvol={SNAPSHOTS}"),
+                false => option.to_string(),
+            })
+            .collect();
+        let mut text = fstab.clone();
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&format!(
+            "{spec} /.snapshots btrfs {} 0 0\n",
+            options.join(",")
+        ));
+        files::write(Path::new(FSTAB), text.as_bytes()).map_err(failed(FSTAB))?;
+    }
+    match DirBuilder::new().mode(0o750).create(folder) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+            return Err(failed("/.snapshots")(error));
+        }
+        _ => {}
+    }
+    top::mount(&layout.source, folder, &format!("subvol={SNAPSHOTS}"))
+        .map_err(failed("/.snapshots"))
+}
+
+fn root_config() -> Result<(), String> {
+    if list::configured(ROOT) {
+        return Ok(());
+    }
+    let template =
+        fs::read(TEMPLATE).map_err(|error| t("Can't read %s: %s", &[&TEMPLATE, &error]))?;
+    let path = Path::new("/etc/snapper/configs").join(ROOT);
+    fs::create_dir_all("/etc/snapper/configs")
+        .and_then(|()| files::install(&path, &template, 0o640))
+        .map_err(failed("/etc/snapper/configs"))?;
+    defaults("SNAPPER_CONFIGS", |was| {
+        let mut names: Vec<&str> = was.split_whitespace().collect();
+        if !names.contains(&ROOT) {
+            names.push(ROOT);
+        }
+        names.join(" ")
+    })?;
+    list::local(ROOT, &ROOT_SETTINGS).map(drop)
+}
+
+pub fn setup(call: &Call) -> Done {
+    let _held = work::changing()?;
+    let layout = Layout::read()?;
+    layout::starts()?;
+    let running = top::id(Path::new("/"))
+        .map_err(|error| t("Can't tell which subvolume / is: %s", &[&error]))?;
+    top::within(&layout.source, |top| {
+        swap::recover(top, running)?;
+        let snapshots = top.join(SNAPSHOTS);
+        if !top::subvolume(&snapshots) {
+            top::btrfs(&["subvolume", "create", &snapshots.to_string_lossy()])?;
+        }
+        Ok(())
+    })?;
+    snapshots(&layout)?;
+    root_config()?;
+    if list::points(ROOT)?.is_empty() {
+        let words = match call.args.first() {
+            Some(words) => words.clone(),
+            None => t("First restore point", &[]),
+        };
+        list::local(ROOT, &["create", "--description", &words])?;
+    }
+    say(Kind::Ok, &t("Restore points are set up", &[]));
+    Ok(())
+}
