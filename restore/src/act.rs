@@ -84,13 +84,23 @@ fn typed(lines: &[String], ask: &str, events: bool) -> String {
 
 pub fn back(text: &str, anyway: bool, events: bool) -> Done {
     let number = show::number(text)?;
-    let mut lines = match show::comparison(number) {
+    let seen = show::comparison(number);
+    let mut lines = match &seen {
         Ok(seen) => seen.lines(),
-        Err(why) => vec![why],
+        Err(why) => vec![why.clone()],
     };
     if anyway {
-        let crucial = "This is crucial. Going back anyway means you accept the risks.";
-        lines.push(t(crucial, &[]));
+        let risk = seen.as_ref().ok().and_then(|seen| seen.kernel.as_deref());
+        lines.push(match risk {
+            Some(risk) => t(
+                "This is crucial: %s Going back anyway means you accept that risk.",
+                &[&risk],
+            ),
+            None => t(
+                "This is crucial. Going back anyway means you accept the risks.",
+                &[],
+            ),
+        });
     }
     let ask = t(
         "To go back to restore point %d, type %d and press Enter. Anything else leaves the system as it is.",

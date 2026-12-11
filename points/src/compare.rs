@@ -1,8 +1,12 @@
 use std::collections::HashMap;
+use std::path::Path;
 
 use solanum_common::words::t;
 
+use crate::kernel;
+use crate::layout::Layout;
 use crate::list::{ROOT, snapper};
+use crate::swap;
 
 const FOLDERS: usize = 8;
 
@@ -66,6 +70,53 @@ impl Tally {
                 lines.push(format!("  {folder}  {count}"));
             }
         }
+        lines
+    }
+}
+
+pub struct Comparison {
+    pub number: u32,
+    pub tally: Result<Tally, String>,
+    pub kernel: Option<String>,
+    pub kept: String,
+}
+
+pub fn kept(layout: &Layout) -> String {
+    let mut words = match layout.home_apart {
+        true => t("Going back keeps your files in /home as they are.", &[]),
+        false => t("Going back also takes /home back to that point.", &[]),
+    };
+    if layout.logs_apart {
+        words = format!(
+            "{words} {}",
+            t("The logs in /var/log stay as they are.", &[])
+        );
+    }
+    words
+}
+
+pub fn comparison(number: u32) -> Result<Comparison, String> {
+    let layout = Layout::read()?;
+    let kernel = match layout.boot_apart {
+        true => kernel::check(Path::new("/boot"), &swap::point(number)).words(number),
+        false => None,
+    };
+    Ok(Comparison {
+        number,
+        tally: compare(number),
+        kernel,
+        kept: kept(&layout),
+    })
+}
+
+impl Comparison {
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = match &self.tally {
+            Ok(tally) => tally.lines(),
+            Err(why) => vec![why.clone()],
+        };
+        lines.extend(self.kernel.clone());
+        lines.push(self.kept.clone());
         lines
     }
 }

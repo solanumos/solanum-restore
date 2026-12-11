@@ -1,11 +1,8 @@
-use std::path::Path;
 use std::process::ExitCode;
 
-use restore_points::compare::{self, Tally};
-use restore_points::kernel;
+use restore_points::compare::{self, Comparison};
 use restore_points::layout::{self, Layout};
 use restore_points::list::{self, ROOT, Row};
-use restore_points::swap;
 use serde_json::json;
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::words::t;
@@ -64,48 +61,8 @@ pub fn list(json: bool) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
-pub fn kept(layout: &Layout) -> String {
-    let mut words = match layout.home_apart {
-        true => t("Going back keeps your files in /home as they are.", &[]),
-        false => t("Going back also takes /home back to that point.", &[]),
-    };
-    if layout.logs_apart {
-        words = format!(
-            "{words} {}",
-            t("The logs in /var/log stay as they are.", &[])
-        );
-    }
-    words
-}
-
-pub struct Comparison {
-    pub tally: Tally,
-    pub kernel: Option<String>,
-    pub kept: String,
-}
-
 pub fn comparison(number: u32) -> Result<Comparison, String> {
-    let layout = Layout::read()?;
-    let tally = compare::compare(number)?;
-    let kernel = match layout.boot_apart {
-        true => kernel::check(Path::new("/boot"), &swap::point(number)).words(number),
-        false => None,
-    };
-    let kept = kept(&layout);
-    Ok(Comparison {
-        tally,
-        kernel,
-        kept,
-    })
-}
-
-impl Comparison {
-    pub fn lines(&self) -> Vec<String> {
-        let mut lines = self.tally.lines();
-        lines.extend(self.kernel.clone());
-        lines.push(self.kept.clone());
-        lines
-    }
+    compare::comparison(number)
 }
 
 pub fn compare(text: &str, json: bool, events: bool) -> Done {
@@ -115,18 +72,27 @@ pub fn compare(text: &str, json: bool, events: bool) -> Done {
         events::send(&Event::new(Kind::Busy, &busy));
     }
     let seen = comparison(number)?;
+    let code = match seen.tally.is_ok() {
+        true => ExitCode::SUCCESS,
+        false => ExitCode::FAILURE,
+    };
     if json {
-        let tally = &seen.tally;
-        let folders: Vec<_> = tally
-            .folders
-            .iter()
-            .map(|(folder, count)| json!({"folder": folder, "count": count}))
-            .collect();
-        println!(
-            "{}",
-            json!({"number": number, "added": tally.added, "removed": tally.removed,
-                "changed": tally.changed, "folders": folders, "kernel": seen.kernel, "kept": seen.kept})
-        );
+        let mut value = json!({"number": number, "kernel": seen.kernel, "kept": seen.kept});
+        match &seen.tally {
+            Ok(tally) => {
+                let folders: Vec<_> = tally
+                    .folders
+                    .iter()
+                    .map(|(folder, count)| json!({"folder": folder, "count": count}))
+                    .collect();
+                value["added"] = json!(tally.added);
+                value["removed"] = json!(tally.removed);
+                value["changed"] = json!(tally.changed);
+                value["folders"] = json!(folders);
+            }
+            Err(why) => value["error"] = json!(why),
+        }
+        println!("{value}");
     } else if events {
         for line in seen.lines() {
             events::send(&Event::new(Kind::Text, &line));
@@ -135,5 +101,5 @@ pub fn compare(text: &str, json: bool, events: bool) -> Done {
     } else {
         seen.lines().iter().for_each(|line| println!("{line}"));
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(code)
 }
