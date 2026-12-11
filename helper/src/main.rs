@@ -62,6 +62,15 @@ fn main() -> ExitCode {
                 &[],
             ),
         )
+        .verb("compare", NUMBER, work::compare)
+        .kept()
+        .describe(
+            &t("Compare a restore point with today", &[]),
+            &t(
+                "Comparing a restore point with today needs an administrator",
+                &[],
+            ),
+        )
         .verb("switch", "on|off", setup::switch)
         .kept()
         .describe(

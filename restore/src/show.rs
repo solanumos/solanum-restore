@@ -5,6 +5,7 @@ use restore_points::layout::{self, Layout};
 use restore_points::list::{self, ROOT, Row};
 use serde_json::json;
 use solanum_common::events::{self, Event, Kind};
+use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED};
 use solanum_common::words::t;
 
 pub type Done = Result<ExitCode, String>;
@@ -61,8 +62,43 @@ pub fn list(json: bool) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
+fn helped(number: u32) -> Result<Comparison, String> {
+    let mut events = privilege::root("restore")
+        .verb("compare", &[&number.to_string()])
+        .run()
+        .map_err(|error| t("Can't start restore-helper: %s", &[&error]))?;
+    let (mut seen, mut failed) = (None, None);
+    for event in events.by_ref() {
+        match event.kind {
+            Kind::Text => {
+                let value = serde_json::from_str(&event.text).ok();
+                seen = value.as_ref().and_then(Comparison::parse);
+            }
+            Kind::Fail => failed = Some(event.text.clone()),
+            _ => {}
+        }
+    }
+    let ending = events.end();
+    if let Some(seen) = seen {
+        return Ok(seen);
+    }
+    Err(match (failed, ending.code) {
+        (Some(why), _) => why,
+        (None, Some(DISMISSED | NOT_ALLOWED)) => {
+            t("Comparing with today needs an administrator", &[])
+        }
+        (None, _) => t(
+            "restore-helper didn't compare: %s",
+            &[&ending.errors.trim()],
+        ),
+    })
+}
+
 pub fn comparison(number: u32) -> Result<Comparison, String> {
-    compare::comparison(number)
+    if restore_points::root() {
+        return compare::comparison(number);
+    }
+    helped(number).or_else(|why| compare::with(number, Err(why)))
 }
 
 pub fn compare(text: &str, json: bool, events: bool) -> Done {
@@ -77,22 +113,7 @@ pub fn compare(text: &str, json: bool, events: bool) -> Done {
         false => ExitCode::FAILURE,
     };
     if json {
-        let mut value = json!({"number": number, "kernel": seen.kernel, "kept": seen.kept});
-        match &seen.tally {
-            Ok(tally) => {
-                let folders: Vec<_> = tally
-                    .folders
-                    .iter()
-                    .map(|(folder, count)| json!({"folder": folder, "count": count}))
-                    .collect();
-                value["added"] = json!(tally.added);
-                value["removed"] = json!(tally.removed);
-                value["changed"] = json!(tally.changed);
-                value["folders"] = json!(folders);
-            }
-            Err(why) => value["error"] = json!(why),
-        }
-        println!("{value}");
+        println!("{}", seen.json());
     } else if events {
         for line in seen.lines() {
             events::send(&Event::new(Kind::Text, &line));

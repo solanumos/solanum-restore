@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use serde_json::{Value, json};
 use solanum_common::words::t;
 
 use crate::kernel;
@@ -96,6 +97,10 @@ pub fn kept(layout: &Layout) -> String {
 }
 
 pub fn comparison(number: u32) -> Result<Comparison, String> {
+    with(number, compare(number))
+}
+
+pub fn with(number: u32, tally: Result<Tally, String>) -> Result<Comparison, String> {
     let layout = Layout::read()?;
     let kernel = match layout.boot_apart {
         true => kernel::check(Path::new("/boot"), &swap::point(number)).words(number),
@@ -103,13 +108,63 @@ pub fn comparison(number: u32) -> Result<Comparison, String> {
     };
     Ok(Comparison {
         number,
-        tally: compare(number),
+        tally,
         kernel,
         kept: kept(&layout),
     })
 }
 
 impl Comparison {
+    pub fn json(&self) -> Value {
+        let mut value = json!({"number": self.number, "kernel": self.kernel, "kept": self.kept});
+        match &self.tally {
+            Ok(tally) => {
+                let folders: Vec<Value> = tally
+                    .folders
+                    .iter()
+                    .map(|(folder, count)| json!({"folder": folder, "count": count}))
+                    .collect();
+                value["added"] = json!(tally.added);
+                value["removed"] = json!(tally.removed);
+                value["changed"] = json!(tally.changed);
+                value["folders"] = json!(folders);
+            }
+            Err(why) => value["error"] = json!(why),
+        }
+        value
+    }
+
+    pub fn parse(value: &Value) -> Option<Comparison> {
+        let text = |key: &str| value.get(key)?.as_str().map(str::to_string);
+        let count = |key: &str| value.get(key)?.as_u64();
+        let folder = |item: &Value| {
+            Some((
+                item.get("folder")?.as_str()?.to_string(),
+                item.get("count")?.as_u64()?,
+            ))
+        };
+        let tally = match text("error") {
+            Some(why) => Err(why),
+            None => Ok(Tally {
+                added: count("added")?,
+                removed: count("removed")?,
+                changed: count("changed")?,
+                folders: value
+                    .get("folders")?
+                    .as_array()?
+                    .iter()
+                    .filter_map(folder)
+                    .collect(),
+            }),
+        };
+        Some(Comparison {
+            number: count("number")?.try_into().ok()?,
+            tally,
+            kernel: text("kernel"),
+            kept: text("kept")?,
+        })
+    }
+
     pub fn lines(&self) -> Vec<String> {
         let mut lines = match &self.tally {
             Ok(tally) => tally.lines(),

@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::path::Path;
 
+use restore_points::compare;
 use restore_points::layout::{self, Layout};
 use restore_points::list::{self, ROOT};
 use restore_points::swap;
@@ -69,6 +70,14 @@ pub fn take(call: &Call) -> Done {
     };
     let number = list::snapper(ROOT, &["create", "--description", &words, "--print-number"])?;
     say(Kind::Ok, &t("Took restore point %s", &[&number.trim()]));
+    Ok(())
+}
+
+pub fn compare(call: &Call) -> Done {
+    let number = restore_points::number(&call.args[0])
+        .ok_or_else(|| t("That isn't a restore point's number", &[]))?;
+    let seen = compare::comparison(number)?;
+    say(Kind::Text, &seen.json().to_string());
     Ok(())
 }
 
