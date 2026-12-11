@@ -1,3 +1,5 @@
+pub mod layout;
+
 pub const LONGEST: usize = 6;
 
 pub fn number(text: &str) -> Option<u32> {
