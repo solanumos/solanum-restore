@@ -69,7 +69,7 @@ fn read(top: &Path) -> Result<Option<Journal>, String> {
     match journal {
         Some(journal) => Ok(Some(journal)),
         None => Err(t(
-            "The journal of going back on the disk's top is damaged, so nothing was changed",
+            "The journal of going back, .solanum-restore on the disk's top, is damaged, so nothing was changed. Mount the top with subvolid=5, make sure @ is the system you want, then remove the journal.",
             &[],
         )),
     }
