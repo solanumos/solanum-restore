@@ -67,17 +67,45 @@ fn inside(home: &Path, text: &str) -> Result<PathBuf, String> {
     }
 }
 
-fn snapshot(number: u32, under: &Path) -> PathBuf {
+fn taken(number: u32) -> PathBuf {
     Path::new("/home/.snapshots")
         .join(number.to_string())
         .join("snapshot")
-        .join(under)
+}
+
+fn snapshot(number: u32, under: &Path) -> PathBuf {
+    taken(number).join(under)
+}
+
+fn linked(base: &Path, path: &Path, last: bool) -> bool {
+    let parts: Vec<Component> = path.components().collect();
+    let mut at = base.to_path_buf();
+    for (index, part) in parts.iter().enumerate() {
+        at.push(part);
+        if index + 1 == parts.len() && !last {
+            break;
+        }
+        if at
+            .symlink_metadata()
+            .is_ok_and(|info| info.file_type().is_symlink())
+        {
+            return true;
+        }
+    }
+    false
 }
 
 pub fn files(number: &str, path: &str, json: bool) -> Done {
     let number = show::number(number)?;
     let (home, under) = mine()?;
-    let folder = snapshot(number, &under).join(inside(&home, path)?);
+    let relative = inside(&home, path)?;
+    if linked(&taken(number), &under.join(&relative), true) {
+        return Err(t(
+            "%s goes through a link in snapshot %d, so it isn't shown",
+            &[&path, &number],
+        ));
+    }
+    let folder = snapshot(number, &under).join(&relative);
     let entries = fs::read_dir(&folder).map_err(|error| {
         t(
             "Can't read %s in snapshot %d: %s",
@@ -145,6 +173,12 @@ pub fn put_back(number: &str, path: &str, copy: bool) -> Done {
     let source = snapshot(number, &under).join(&relative);
     if relative.as_os_str().is_empty() || source.symlink_metadata().is_err() {
         return Err(t("%s isn't in snapshot %d", &[&path, &number]));
+    }
+    if linked(&taken(number), &under.join(&relative), false) {
+        return Err(t(
+            "%s goes through a link in snapshot %d, so it wasn't put back",
+            &[&path, &number],
+        ));
     }
     let mut target = home.join(&relative);
     let mut aside = None;
