@@ -21,19 +21,6 @@ fn awake() -> Option<Inhibitor> {
         .ok()
 }
 
-fn restart_first(number: Option<u32>) -> String {
-    match number {
-        Some(number) => t(
-            "You went back to restore point %d. Restart first to use it.",
-            &[&number],
-        ),
-        None => t(
-            "The system isn't running from @, so nothing was changed",
-            &[],
-        ),
-    }
-}
-
 pub fn back(call: &Call, anyway: bool) -> Done {
     let number = restore_points::number(&call.args[0])
         .ok_or_else(|| t("That isn't a restore point's number", &[]))?;
@@ -54,19 +41,24 @@ pub fn back(call: &Call, anyway: bool) -> Done {
             say(Kind::Warn, &words);
         }
     }
-    let running = top::id(Path::new("/"))
-        .map_err(|error| t("Can't tell which subvolume / is: %s", &[&error]))?;
+    let running = work::running()?;
     let _awake = awake();
     top::within(&layout.source, |top| {
         if let Recovered::Finished(done) = swap::recover(top, running)? {
             return match done == number {
                 true => Ok(()),
-                false => Err(restart_first(Some(done))),
+                false => Err(work::restart_first(Some(done))),
             };
         }
         let root = top.join(layout::NAME);
         if !top::subvolume(&root) || top::id(&root).ok() != Some(running) {
-            return Err(restart_first(layout::went_back()));
+            return Err(match layout::restart_first() {
+                Some(number) => work::restart_first(number),
+                None => t(
+                    "The system isn't running from @, so nothing was changed",
+                    &[],
+                ),
+            });
         }
         let nested = top::nested(top, layout::NAME);
         if !nested.is_empty() {

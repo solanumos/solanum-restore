@@ -1,6 +1,5 @@
 use std::process::ExitCode;
 
-use restore_points::layout;
 use solanum_common::privilege;
 use solanum_common::tui::{self, Page, Row, Screen};
 use solanum_common::words::t;
@@ -83,8 +82,7 @@ fn open(screen: &mut Screen, number: u32) {
 fn rows() -> Vec<Row> {
     let mut rows = Vec::new();
     let heading = t("Restore points", &[]);
-    if let Some(number) = layout::went_back() {
-        let words = t("Restart to use restore point %d", &[&number]);
+    if let Some(words) = show::restart() {
         rows.push(Row::note(&t("Restart", &[]), &words));
     }
     match show::rows() {

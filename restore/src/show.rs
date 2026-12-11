@@ -26,9 +26,17 @@ pub fn rows() -> Result<Vec<Row>, String> {
     Ok(rows)
 }
 
+pub fn restart() -> Option<String> {
+    Some(match layout::restart_first()? {
+        Some(number) => t("Restart to use restore point %d", &[&number]),
+        None => t("Restart to finish going back to a restore point", &[]),
+    })
+}
+
 pub fn list(json: bool) -> Done {
     let rows = rows()?;
     let went_back = layout::went_back();
+    let restart = restart();
     if json {
         let points: Vec<_> = rows
             .iter()
@@ -37,11 +45,15 @@ pub fn list(json: bool) -> Done {
                     "kind": row.why.word(), "label": row.label(), "packages": row.packages})
             })
             .collect();
-        println!("{}", json!({"went_back": went_back, "points": points}));
+        let restarts = restart.is_some();
+        println!(
+            "{}",
+            json!({"went_back": went_back, "restart": restarts, "points": points})
+        );
         return Ok(ExitCode::SUCCESS);
     }
-    if let Some(number) = went_back {
-        println!("{}", t("Restart to use restore point %d", &[&number]));
+    if let Some(words) = restart {
+        println!("{words}");
     }
     if rows.is_empty() {
         println!("{}", t("There are no restore points yet", &[]));

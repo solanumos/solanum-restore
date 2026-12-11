@@ -167,6 +167,7 @@ fn timers(on: bool) -> Result<(), String> {
 
 pub fn switch(call: &Call) -> Done {
     let _held = work::changing()?;
+    work::recover()?;
     work::configured()?;
     let on = call.args[0] == "on";
     let (create, apt) = match on {
@@ -190,8 +191,7 @@ pub fn setup(call: &Call) -> Done {
     let _held = work::changing()?;
     let layout = Layout::read()?;
     layout::starts()?;
-    let running = top::id(Path::new("/"))
-        .map_err(|error| t("Can't tell which subvolume / is: %s", &[&error]))?;
+    let running = work::running()?;
     top::within(&layout.source, |top| {
         swap::recover(top, running)?;
         let snapshots = top.join(SNAPSHOTS);

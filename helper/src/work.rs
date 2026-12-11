@@ -1,7 +1,10 @@
 use std::error::Error;
+use std::path::Path;
 
-use restore_points::layout;
+use restore_points::layout::{self, Layout};
 use restore_points::list::{self, ROOT};
+use restore_points::swap;
+use restore_points::top;
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::lock::{self, Held};
 use solanum_common::privilege::Call;
@@ -24,19 +27,40 @@ pub fn configured() -> Result<(), String> {
     }
 }
 
-pub fn ready() -> Result<(), String> {
-    configured()?;
-    match layout::went_back() {
-        Some(number) => Err(t(
+pub fn running() -> Result<u64, String> {
+    top::id(Path::new("/")).map_err(|error| t("Can't tell which subvolume / is: %s", &[&error]))
+}
+
+pub fn recover() -> Result<(), String> {
+    let layout = Layout::read()?;
+    let running = running()?;
+    top::within(&layout.source, |top| swap::recover(top, running).map(drop))
+}
+
+pub fn restart_first(number: Option<u32>) -> String {
+    match number {
+        Some(number) => t(
             "You went back to restore point %d. Restart first to use it.",
             &[&number],
-        )),
+        ),
+        None => t(
+            "You went back to a restore point. Restart first to use it.",
+            &[],
+        ),
+    }
+}
+
+pub fn ready() -> Result<(), String> {
+    configured()?;
+    match layout::restart_first() {
+        Some(number) => Err(restart_first(number)),
         None => Ok(()),
     }
 }
 
 pub fn take(call: &Call) -> Done {
     let _held = changing()?;
+    recover()?;
     ready()?;
     trim();
     let words = match call.args.first() {
@@ -50,6 +74,7 @@ pub fn take(call: &Call) -> Done {
 
 pub fn delete(call: &Call) -> Done {
     let _held = changing()?;
+    recover()?;
     configured()?;
     let mut args = vec!["delete", "--sync"];
     args.extend(call.args.iter().map(String::as_str));
@@ -63,6 +88,7 @@ pub fn delete(call: &Call) -> Done {
 
 pub fn keep(call: &Call) -> Done {
     let _held = changing()?;
+    recover()?;
     configured()?;
     let [_, daily, _, weekly, _, monthly] = call.args.as_slice() else {
         return Err(t("keep takes daily N weekly N monthly N", &[]).into());

@@ -89,7 +89,7 @@ impl Layout {
     }
 
     pub fn pending(&self) -> bool {
-        self.running != NAME
+        self.running.starts_with("@-")
     }
 }
 
@@ -146,4 +146,12 @@ pub fn starts() -> Result<(), String> {
 
 pub fn went_back() -> Option<u32> {
     crate::number(fs::read_to_string(FLAG).ok()?.trim())
+}
+
+pub fn restart_first() -> Option<Option<u32>> {
+    match went_back() {
+        Some(number) => Some(Some(number)),
+        None if Layout::read().is_ok_and(|layout| layout.pending()) => Some(None),
+        None => None,
+    }
 }
