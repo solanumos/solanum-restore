@@ -1,5 +1,6 @@
 mod act;
 mod home;
+mod page;
 mod show;
 mod tell;
 
@@ -7,6 +8,7 @@ use std::env;
 use std::process::ExitCode;
 
 use solanum_common::events::{self, Event, Kind};
+use solanum_common::tui;
 use solanum_common::words::{self, t};
 
 fn flag(args: &mut Vec<String>, name: &str) -> bool {
@@ -35,6 +37,7 @@ fn main() -> ExitCode {
     let copy = flag(&mut args, "--copy");
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let done = match words.as_slice() {
+        [] if !json && !events && tui::usable() => page::run(),
         [] | ["list"] => show::list(json),
         ["compare", number] => show::compare(number, json, events),
         ["take", words @ ..] => act::take(words, events),
