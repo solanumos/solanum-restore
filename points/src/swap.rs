@@ -208,8 +208,20 @@ pub fn go(top: &Path, number: u32, running: u64) -> Result<(), String> {
         top::sync(top)?;
         finish(top, &journal, running)
     })();
-    if swapped.is_err() {
-        let _ = recover(top, running);
+    let Err(why) = swapped else {
+        return Ok(());
+    };
+    match recover(top, running) {
+        Ok(Recovered::Undone) => Err(format!("{why} {}", t("Nothing was changed.", &[]))),
+        Ok(_) => {
+            say(Kind::Warn, &why);
+            Ok(())
+        }
+        Err(again) if top::id(&root).is_ok_and(|id| id != running) => {
+            say(Kind::Warn, &why);
+            say(Kind::Warn, &again);
+            Ok(())
+        }
+        Err(_) => Err(why),
     }
-    swapped
 }
