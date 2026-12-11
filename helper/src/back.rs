@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use restore_points::kernel::{self, Kernels};
+use restore_points::kernel;
 use restore_points::layout::{self, Layout};
 use restore_points::swap::{self, Recovered};
 use restore_points::top;
@@ -35,8 +35,12 @@ pub fn back(call: &Call, anyway: bool) -> Done {
     if layout.boot_apart {
         let kernels = kernel::check(Path::new("/boot"), &point);
         if let Some(words) = kernels.words(number) {
-            if kernels == Kernels::Missing && !anyway {
-                return Err(format!("{words} {}", t("Nothing was changed.", &[])).into());
+            if !anyway {
+                let refused = t(
+                    "Going back anyway goes back to it. Nothing was changed.",
+                    &[],
+                );
+                return Err(format!("{words} {refused}").into());
             }
             say(Kind::Warn, &words);
         }
