@@ -120,12 +120,6 @@ fn snapshots(layout: &Layout) -> Result<(), String> {
     if layout.snapshots_apart {
         return Ok(());
     }
-    if fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some()) {
-        return Err(t(
-            "/.snapshots already holds something, so nothing was changed",
-            &[],
-        ));
-    }
     let Some((spec, options)) = layout::fstab_root() else {
         return Err(t("/etc/fstab has no line for /", &[]));
     };
@@ -309,6 +303,14 @@ pub fn setup(call: &Call) -> Done {
     layout::starts()?;
     if let Some(number) = layout::restart_first() {
         return Err(work::restart_first(number).into());
+    }
+    let full = fs::read_dir("/.snapshots").is_ok_and(|mut entries| entries.next().is_some());
+    if !layout.snapshots_apart && full {
+        return Err(t(
+            "/.snapshots already holds something, so nothing was changed",
+            &[],
+        )
+        .into());
     }
     let running = work::running()?;
     top::within(&layout.source, |top| {
