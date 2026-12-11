@@ -10,6 +10,7 @@ use restore_points::top;
 use solanum_common::events::Kind;
 use solanum_common::fs as files;
 use solanum_common::privilege::Call;
+use solanum_common::run::Limit;
 use solanum_common::words::t;
 
 use crate::work::{self, Done, say};
@@ -18,6 +19,11 @@ const SNAPSHOTS: &str = "@snapshots";
 const FSTAB: &str = "/etc/fstab";
 const DEFAULTS: &str = "/etc/default/snapper";
 const TEMPLATE: &str = "/usr/share/snapper/config-templates/default";
+const TIMERS: [&str; 3] = [
+    "snapper-timeline.timer",
+    "snapper-boot.timer",
+    "snapper-cleanup.timer",
+];
 const ROOT_SETTINGS: [&str; 16] = [
     "set-config",
     "SUBVOLUME=/",
@@ -111,9 +117,9 @@ fn snapshots(layout: &Layout) -> Result<(), String> {
         .map_err(failed("/.snapshots"))
 }
 
-fn root_config() -> Result<(), String> {
+fn root_config() -> Result<bool, String> {
     if list::configured(ROOT) {
-        return Ok(());
+        return Ok(false);
     }
     let template =
         fs::read(TEMPLATE).map_err(|error| t("Can't read %s: %s", &[&TEMPLATE, &error]))?;
@@ -128,7 +134,47 @@ fn root_config() -> Result<(), String> {
         }
         names.join(" ")
     })?;
-    list::local(ROOT, &ROOT_SETTINGS).map(drop)
+    list::local(ROOT, &ROOT_SETTINGS).map(|_| true)
+}
+
+fn timers(on: bool) -> Result<(), String> {
+    let mut args = vec![if on { "enable" } else { "disable" }];
+    if Path::new("/run/systemd/system").exists() {
+        args.push("--now");
+    }
+    args.extend(&TIMERS[..if on { 3 } else { 2 }]);
+    let output = Limit::secs(120)
+        .english()
+        .capture("systemctl", &args)
+        .map_err(|error| t("Can't run systemctl: %s", &[&error]))?;
+    match output.ok() {
+        true => Ok(()),
+        false => Err(t(
+            "systemctl %s didn't work: %s",
+            &[&args.join(" "), &output.errors().trim()],
+        )),
+    }
+}
+
+pub fn switch(call: &Call) -> Done {
+    let _held = work::changing()?;
+    work::configured()?;
+    let on = call.args[0] == "on";
+    let (create, apt) = match on {
+        true => ("TIMELINE_CREATE=yes", "no"),
+        false => ("TIMELINE_CREATE=no", "yes"),
+    };
+    list::snapper(ROOT, &["set-config", create])?;
+    defaults("DISABLE_APT_SNAPSHOT", |_| apt.to_string())?;
+    timers(on)?;
+    say(
+        Kind::Ok,
+        &match on {
+            true => t("Restore points are on", &[]),
+            false => t("Restore points are off", &[]),
+        },
+    );
+    Ok(())
 }
 
 pub fn setup(call: &Call) -> Done {
@@ -146,7 +192,10 @@ pub fn setup(call: &Call) -> Done {
         Ok(())
     })?;
     snapshots(&layout)?;
-    root_config()?;
+    if root_config()? {
+        timers(true)?;
+    }
+    crate::home::config(&layout)?;
     if list::points(ROOT)?.is_empty() {
         let words = match call.args.first() {
             Some(words) => words.clone(),

@@ -1,4 +1,5 @@
 mod back;
+mod home;
 mod setup;
 mod work;
 
@@ -58,6 +59,15 @@ fn main() -> ExitCode {
             &t("Change how many automatic restore points are kept", &[]),
             &t(
                 "Changing how many restore points are kept needs an administrator",
+                &[],
+            ),
+        )
+        .verb("switch", "on|off", setup::switch)
+        .kept()
+        .describe(
+            &t("Turn restore points on or off", &[]),
+            &t(
+                "Turning restore points on or off needs an administrator",
                 &[],
             ),
         )
