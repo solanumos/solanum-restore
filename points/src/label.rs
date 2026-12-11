@@ -72,6 +72,7 @@ impl Why {
         match self {
             Why::Automatic => "automatic",
             Why::Update => "update",
+            Why::Updated => "updated",
             Why::Start => "start",
             Why::Yours => "yours",
         }
@@ -87,6 +88,10 @@ impl Row {
             Why::Update => match self.packages {
                 Some(count) => t("Before the update of %s, %d packages", &[&day, &count]),
                 None => t("Before the update of %s", &[&day]),
+            },
+            Why::Updated => match self.packages {
+                Some(count) => t("After the update of %s, %d packages", &[&day, &count]),
+                None => t("After the update of %s", &[&day]),
             },
             Why::Yours if self.words.trim().is_empty() => t("Taken by hand", &[]),
             Why::Yours => self.words.clone(),

@@ -3,7 +3,7 @@ use std::path::Path;
 
 use restore_points::compare;
 use restore_points::layout::{self, Layout};
-use restore_points::list::{self, ROOT};
+use restore_points::list::{self, Point, ROOT};
 use restore_points::swap;
 use restore_points::top;
 use solanum_common::events::{self, Event, Kind};
@@ -85,12 +85,21 @@ pub fn delete(call: &Call) -> Done {
     let _held = changing()?;
     recover()?;
     configured()?;
+    let asked: Vec<u32> = call
+        .args
+        .iter()
+        .filter_map(|arg| restore_points::number(arg))
+        .collect();
+    let numbers: Vec<String> = list::pairs(&list::points(ROOT)?, &asked)
+        .iter()
+        .map(u32::to_string)
+        .collect();
     let mut args = vec!["delete", "--sync"];
-    args.extend(call.args.iter().map(String::as_str));
+    args.extend(numbers.iter().map(String::as_str));
     list::snapper(ROOT, &args)?;
     say(
         Kind::Ok,
-        &t("Deleted restore point %s", &[&call.args.join(", ")]),
+        &t("Deleted restore point %s", &[&numbers.join(", ")]),
     );
     Ok(())
 }
@@ -131,29 +140,37 @@ pub fn trim() {
     let Ok(points) = list::points(ROOT) else {
         return;
     };
-    let mut spare: Vec<u32> = points
+    let spare: Vec<&Point> = points
         .iter()
         .filter(|point| point.cleanup == "timeline" || point.cleanup == "number")
-        .map(|point| point.number)
         .collect();
-    spare.sort_unstable();
-    spare.truncate(spare.len().saturating_sub(NEWEST));
+    let mut units: Vec<Vec<u32>> = Vec::new();
+    for point in &spare {
+        let unit = list::pairs(&points, &[point.number]);
+        if !units.iter().any(|seen| seen.contains(&point.number)) {
+            units.push(unit);
+        }
+    }
+    units.truncate(units.len().saturating_sub(NEWEST));
     let mut stuck = 0;
-    for number in spare {
+    for unit in units {
         let Some(before) = used() else {
             return;
         };
         if before < FULL || stuck >= 2 {
             return;
         }
-        if list::snapper(ROOT, &["delete", "--sync", &number.to_string()]).is_err() {
+        let numbers: Vec<String> = unit.iter().map(u32::to_string).collect();
+        let mut args = vec!["delete", "--sync"];
+        args.extend(numbers.iter().map(String::as_str));
+        if list::snapper(ROOT, &args).is_err() {
             return;
         }
         say(
             Kind::Note,
             &t(
-                "Deleted automatic restore point %d to free space",
-                &[&number],
+                "Deleted automatic restore point %s to free space",
+                &[&numbers.join(", ")],
             ),
         );
         let freed = used().is_some_and(|after| before - after >= 0.01);

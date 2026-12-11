@@ -33,6 +33,7 @@ pub struct Point {
 pub enum Why {
     Automatic,
     Update,
+    Updated,
     Start,
     Yours,
 }
@@ -180,7 +181,8 @@ pub fn rows(points: &[Point]) -> Vec<Row> {
             point.kind == Kind::Pre && post.kind == Kind::Post && post.pre == Some(point.number)
         });
         let why = match point.kind {
-            Kind::Pre | Kind::Post => Why::Update,
+            Kind::Pre => Why::Update,
+            Kind::Post => Why::Updated,
             Kind::Single if point.cleanup == "timeline" => Why::Automatic,
             Kind::Single if point.description == "boot" => Why::Start,
             Kind::Single => Why::Yours,
@@ -195,4 +197,22 @@ pub fn rows(points: &[Point]) -> Vec<Row> {
         });
     }
     rows
+}
+
+pub fn pairs(points: &[Point], numbers: &[u32]) -> Vec<u32> {
+    let mut all = numbers.to_vec();
+    for post in points.iter().filter(|point| point.kind == Kind::Post) {
+        let Some(pre) = post.pre else {
+            continue;
+        };
+        let whole = points
+            .iter()
+            .any(|point| point.number == pre && point.kind == Kind::Pre);
+        if whole && (numbers.contains(&pre) || numbers.contains(&post.number)) {
+            all.extend([pre, post.number]);
+        }
+    }
+    all.sort_unstable();
+    all.dedup();
+    all
 }
