@@ -18,7 +18,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "{}",
         t(
-            "usage: solanum-restore [list | compare N | take [WORDS] | back N [--anyway] | delete N… | keep daily N weekly N monthly N | on | off | home list | home files N [PATH]] [--json] [--events]",
+            "usage: solanum-restore [list | compare N | take [WORDS] | back N [--anyway] | delete N… | keep daily N weekly N monthly N | on | off | home list | home files N [PATH] | home put-back N PATH [--copy]] [--json] [--events]",
             &[]
         )
     );
@@ -31,6 +31,7 @@ fn main() -> ExitCode {
     let json = flag(&mut args, "--json");
     let events = flag(&mut args, "--events");
     let anyway = flag(&mut args, "--anyway");
+    let copy = flag(&mut args, "--copy");
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let done = match words.as_slice() {
         [] | ["list"] => show::list(json),
@@ -46,6 +47,7 @@ fn main() -> ExitCode {
         ["home", "list"] => home::list(json),
         ["home", "files", number] => home::files(number, "", json),
         ["home", "files", number, path] => home::files(number, path, json),
+        ["home", "put-back", number, path] => home::put_back(number, path, copy),
         _ => return usage(),
     };
     match done {

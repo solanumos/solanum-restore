@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
@@ -7,6 +8,7 @@ use restore_points::label;
 use restore_points::list::{self, HOME, Point};
 use serde_json::json;
 use solanum_common::paths;
+use solanum_common::run::Limit;
 use solanum_common::words::t;
 
 use crate::show::{self, Done};
@@ -105,5 +107,88 @@ pub fn files(number: &str, path: &str, json: bool) -> Done {
             false => println!("{kind:<4} {size:>12} {time}  {name}"),
         }
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn free(path: &Path, words: &str) -> PathBuf {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let tail = path
+        .extension()
+        .map(|tail| format!(".{}", tail.to_string_lossy()))
+        .unwrap_or_default();
+    let mut count = 1;
+    loop {
+        let more = if count == 1 {
+            String::new()
+        } else {
+            format!(" {count}")
+        };
+        let candidate = path.with_file_name(format!("{stem} ({words}{more}){tail}"));
+        if candidate.symlink_metadata().is_err() {
+            return candidate;
+        }
+        count += 1;
+    }
+}
+
+fn remove(path: &Path) {
+    let _ = match path.symlink_metadata() {
+        Ok(info) if info.is_dir() => fs::remove_dir_all(path),
+        _ => fs::remove_file(path),
+    };
+}
+
+pub fn put_back(number: &str, path: &str, copy: bool) -> Done {
+    let number = show::number(number)?;
+    let (home, under) = mine()?;
+    let relative = inside(&home, path)?;
+    let source = snapshot(number, &under).join(&relative);
+    if relative.as_os_str().is_empty() || source.symlink_metadata().is_err() {
+        return Err(t("%s isn't in snapshot %d", &[&path, &number]));
+    }
+    let mut target = home.join(&relative);
+    let mut aside = None;
+    if copy {
+        let when = points()?.into_iter().find(|point| point.number == number);
+        let when = when.map(|point| label::short(&point.date).replace(':', "."));
+        target = free(
+            &target,
+            &t("from %s", &[&when.unwrap_or_else(|| number.to_string())]),
+        );
+    } else if target.symlink_metadata().is_ok() {
+        let moved = free(&target, &t("before the restore", &[]));
+        fs::rename(&target, &moved)
+            .map_err(|error| t("Can't move %s aside: %s", &[&path, &error]))?;
+        aside = Some(moved);
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| t("Can't make %s: %s", &[&parent.display(), &error]))?;
+    }
+    let args = [
+        OsStr::new("-a"),
+        OsStr::new("--reflink=auto"),
+        OsStr::new("-T"),
+        OsStr::new("--"),
+        source.as_os_str(),
+        target.as_os_str(),
+    ];
+    let copied = Limit::secs(6 * 3600).english().capture("cp", &args);
+    let why = match copied {
+        Ok(output) if output.ok() => None,
+        Ok(output) => Some(output.errors().trim().to_string()),
+        Err(error) => Some(error.to_string()),
+    };
+    if let Some(why) = why {
+        remove(&target);
+        if let Some(moved) = &aside {
+            let _ = fs::rename(moved, &target);
+        }
+        return Err(t("Can't put back %s: %s", &[&path, &why]));
+    }
+    if let Some(moved) = &aside {
+        println!("{}", t("Your newer copy is now %s", &[&moved.display()]));
+    }
+    println!("{}", t("Put back %s", &[&target.display()]));
     Ok(ExitCode::SUCCESS)
 }
