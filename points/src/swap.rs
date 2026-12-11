@@ -33,6 +33,7 @@ pub enum Recovered {
     Nothing,
     Undone,
     Finished(u32),
+    Settled(u32),
 }
 
 fn say(kind: Kind, text: &str) {
@@ -142,7 +143,10 @@ pub fn recover(top: &Path, running: u64) -> Result<Recovered, String> {
             &[&number],
         ),
     );
-    Ok(Recovered::Finished(number))
+    match running == journal.old {
+        true => Ok(Recovered::Finished(number)),
+        false => Ok(Recovered::Settled(number)),
+    }
 }
 
 pub fn point(number: u32) -> PathBuf {
