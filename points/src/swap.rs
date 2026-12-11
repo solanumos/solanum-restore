@@ -1,0 +1,136 @@
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use solanum_common::events::{self, Event, Kind};
+use solanum_common::fs as files;
+use solanum_common::words::t;
+
+use crate::layout::{FLAG, NAME};
+use crate::top;
+
+pub const STAGING: &str = "@-going-back";
+const JOURNAL: &str = ".solanum-restore";
+
+struct Journal {
+    number: u32,
+    old: u64,
+    kept: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recovered {
+    Nothing,
+    Undone,
+    Finished(u32),
+}
+
+fn say(kind: Kind, text: &str) {
+    events::send(&Event::new(kind, text));
+}
+
+fn kept_name(name: &str) -> bool {
+    let letters = |byte: u8| byte.is_ascii_alphanumeric() || b"-.@".contains(&byte);
+    name.starts_with("@-") && name != STAGING && name.len() <= 64 && name.bytes().all(letters)
+}
+
+fn read(top: &Path) -> Result<Option<Journal>, String> {
+    let text = match fs::read_to_string(top.join(JOURNAL)) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(t("Can't read the journal of going back: %s", &[&error])),
+    };
+    let field = |key: &str| {
+        let value = text
+            .lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix(' '));
+        value.map(str::to_string)
+    };
+    let journal = (|| {
+        Some(Journal {
+            number: crate::number(&field("number")?)?,
+            old: field("old")?.parse().ok()?,
+            kept: field("kept").filter(|name| kept_name(name))?,
+        })
+    })();
+    match journal {
+        Some(journal) => Ok(Some(journal)),
+        None => Err(t(
+            "The journal of going back on the disk's top is damaged, so nothing was changed",
+            &[],
+        )),
+    }
+}
+
+fn forget(top: &Path) -> Result<(), String> {
+    match fs::remove_file(top.join(JOURNAL)) {
+        Ok(()) => top::sync(top),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(t("Can't remove the journal of going back: %s", &[&error])),
+    }
+}
+
+fn finish(top: &Path, journal: &Journal, running: u64) -> Result<(), String> {
+    if top::default_id(top)? == journal.old {
+        top::btrfs(&[
+            "subvolume",
+            "set-default",
+            &top.join(NAME).to_string_lossy(),
+        ])?;
+    }
+    if running == journal.old {
+        let flag = Path::new(FLAG);
+        let written = fs::create_dir_all("/run/solanum")
+            .and_then(|()| files::install(flag, format!("{}\n", journal.number).as_bytes(), 0o644));
+        written.map_err(|error| t("Can't write %s: %s", &[&FLAG, &error]))?;
+    }
+    forget(top)
+}
+
+pub fn recover(top: &Path, running: u64) -> Result<Recovered, String> {
+    let Some(journal) = read(top)? else {
+        return Ok(Recovered::Nothing);
+    };
+    let identity = |name: &str| {
+        let path = top.join(name);
+        top::subvolume(&path).then(|| top::id(&path).ok()).flatten()
+    };
+    let number = journal.number;
+    if identity(NAME) == Some(journal.old) {
+        if top::subvolume(&top.join(STAGING)) {
+            top::btrfs(&["subvolume", "delete", &top.join(STAGING).to_string_lossy()])?;
+        }
+        forget(top)?;
+        say(
+            Kind::Note,
+            &t(
+                "Going back to restore point %d stopped before it changed anything, so it was undone",
+                &[&number],
+            ),
+        );
+        return Ok(Recovered::Undone);
+    }
+    if identity(STAGING) == Some(journal.old) {
+        top::rename(&top.join(STAGING), &top.join(&journal.kept)).map_err(|error| {
+            t(
+                "Can't keep the old system as %s: %s",
+                &[&journal.kept, &error],
+            )
+        })?;
+        top::sync(top)?;
+    } else if identity(&journal.kept) != Some(journal.old) {
+        return Err(t(
+            "Going back to restore point %d stopped, and the old system isn't where the journal says. Nothing was changed.",
+            &[&number],
+        ));
+    }
+    finish(top, &journal, running)?;
+    say(
+        Kind::Note,
+        &t(
+            "Going back to restore point %d stopped after the swap, so it was finished",
+            &[&number],
+        ),
+    );
+    Ok(Recovered::Finished(number))
+}
