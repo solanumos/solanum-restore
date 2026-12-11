@@ -1,7 +1,13 @@
-use std::process::ExitCode;
+use std::io::{self, Read};
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
+use std::process::{Command, ExitCode, Stdio};
+use std::thread::{self, JoinHandle};
 
+use restore_points::compare::Comparison;
 use restore_points::old;
-use solanum_common::privilege::{self, Root};
+use solanum_common::events::Event;
+use solanum_common::privilege::{self, PKEXEC, Root};
 use solanum_common::tui::{self, Page, Row, Screen};
 use solanum_common::words::t;
 
@@ -15,6 +21,34 @@ fn follow(screen: &mut Screen, root: Root, title: &str) {
         }
         Err(error) => screen.notice(&t("Can't start restore-helper: %s", &[&error])),
     }
+}
+
+fn caught(mut stream: UnixStream) -> JoinHandle<String> {
+    thread::spawn(move || {
+        let mut said = Vec::new();
+        let _ = stream.read_to_end(&mut said);
+        String::from_utf8_lossy(&said).into_owned()
+    })
+}
+
+fn asked(screen: &mut Screen, number: u32) -> Result<Comparison, String> {
+    let failed = |error: io::Error| t("Can't start restore-helper: %s", &[&error]);
+    let (said, out) = UnixStream::pair().map_err(failed)?;
+    let (errors, err) = UnixStream::pair().map_err(failed)?;
+    let mut command = Command::new(PKEXEC);
+    command
+        .arg(privilege::root("restore").path())
+        .args(["back", "compare", &number.to_string()])
+        .stdin(Stdio::null())
+        .stdout(OwnedFd::from(out))
+        .stderr(OwnedFd::from(err));
+    let (said, errors) = (caught(said), caught(errors));
+    let ran = screen.hand(&mut command);
+    drop(command);
+    let said = said.join().unwrap_or_default();
+    let errors = errors.join().unwrap_or_default();
+    let code = ran.map_err(failed)?.code();
+    show::understood(said.lines().filter_map(Event::parse), code, &errors)
 }
 
 fn take(screen: &mut Screen) {
@@ -66,7 +100,7 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
 }
 
 fn open(screen: &mut Screen, number: u32) {
-    let (lines, kernel) = match show::comparison(number) {
+    let (lines, kernel) = match show::compared(number, |number| asked(screen, number)) {
         Ok(seen) => (seen.lines(), seen.kernel),
         Err(why) => (vec![why], None),
     };

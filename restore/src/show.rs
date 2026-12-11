@@ -88,44 +88,57 @@ pub fn list(json: bool) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
+pub fn understood(
+    said: impl Iterator<Item = Event>,
+    code: Option<i32>,
+    errors: &str,
+) -> Result<Comparison, String> {
+    let (mut seen, mut failed) = (None, None);
+    for event in said {
+        match event.kind {
+            Kind::Text => {
+                let value = serde_json::from_str(&event.text).ok();
+                seen = value.as_ref().and_then(Comparison::parse);
+            }
+            Kind::Fail => failed = Some(event.text),
+            _ => {}
+        }
+    }
+    if let Some(seen) = seen {
+        return Ok(seen);
+    }
+    Err(match (failed, code) {
+        (Some(why), _) => why,
+        (None, Some(DISMISSED | NOT_ALLOWED)) => {
+            t("Comparing with today needs an administrator", &[])
+        }
+        (None, _) => t("restore-helper didn't compare: %s", &[&errors.trim()]),
+    })
+}
+
 fn helped(number: u32) -> Result<Comparison, String> {
     let mut events = privilege::root("restore")
         .action("back")
         .verb("compare", &[&number.to_string()])
         .run()
         .map_err(|error| t("Can't start restore-helper: %s", &[&error]))?;
-    let (mut seen, mut failed) = (None, None);
-    for event in events.by_ref() {
-        match event.kind {
-            Kind::Text => {
-                let value = serde_json::from_str(&event.text).ok();
-                seen = value.as_ref().and_then(Comparison::parse);
-            }
-            Kind::Fail => failed = Some(event.text.clone()),
-            _ => {}
-        }
-    }
+    let said: Vec<Event> = events.by_ref().collect();
     let ending = events.end();
-    if let Some(seen) = seen {
-        return Ok(seen);
-    }
-    Err(match (failed, ending.code) {
-        (Some(why), _) => why,
-        (None, Some(DISMISSED | NOT_ALLOWED)) => {
-            t("Comparing with today needs an administrator", &[])
-        }
-        (None, _) => t(
-            "restore-helper didn't compare: %s",
-            &[&ending.errors.trim()],
-        ),
-    })
+    understood(said.into_iter(), ending.code, &ending.errors)
 }
 
-pub fn comparison(number: u32) -> Result<Comparison, String> {
+pub fn compared(
+    number: u32,
+    helped: impl FnOnce(u32) -> Result<Comparison, String>,
+) -> Result<Comparison, String> {
     if restore_points::root() {
         return compare::comparison(number);
     }
     helped(number).or_else(|why| compare::with(number, Err(why)))
+}
+
+pub fn comparison(number: u32) -> Result<Comparison, String> {
+    compared(number, helped)
 }
 
 pub fn compare(text: &str, json: bool, events: bool) -> Done {
