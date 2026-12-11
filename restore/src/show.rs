@@ -85,6 +85,7 @@ pub fn list(json: bool) -> Done {
 
 fn helped(number: u32) -> Result<Comparison, String> {
     let mut events = privilege::root("restore")
+        .action("back")
         .verb("compare", &[&number.to_string()])
         .run()
         .map_err(|error| t("Can't start restore-helper: %s", &[&error]))?;

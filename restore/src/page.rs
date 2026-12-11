@@ -1,14 +1,14 @@
 use std::process::ExitCode;
 
-use solanum_common::privilege;
+use solanum_common::privilege::{self, Root};
 use solanum_common::tui::{self, Page, Row, Screen};
 use solanum_common::words::t;
 
 use crate::act;
 use crate::show::{self, Done};
 
-fn follow(screen: &mut Screen, verb: &str, args: &[&str], title: &str) {
-    match privilege::root("restore").verb(verb, args).run() {
+fn follow(screen: &mut Screen, root: Root, title: &str) {
+    match root.run() {
         Ok(events) => {
             let _ = screen.follow(title, events);
         }
@@ -26,7 +26,8 @@ fn take(screen: &mut Screen) {
         return;
     }
     let args: &[&str] = if words.is_empty() { &[] } else { &[words] };
-    follow(screen, "take", args, &t("Taking a restore point", &[]));
+    let root = privilege::root("restore").verb("take", args);
+    follow(screen, root, &t("Taking a restore point", &[]));
 }
 
 fn go(screen: &mut Screen, number: u32, anyway: bool) {
@@ -49,9 +50,10 @@ fn go(screen: &mut Screen, number: u32, anyway: bool) {
         screen.notice(&t("Nothing changed", &[]));
         return;
     }
-    let verb = if anyway { "back-anyway" } else { "back" };
+    let verb = if anyway { "anyway" } else { "to" };
     let title = t("Going back to restore point %d", &[&number]);
-    follow(screen, verb, &[&number.to_string()], &title);
+    let root = privilege::root("restore").action("back");
+    follow(screen, root.verb(verb, &[&number.to_string()]), &title);
 }
 
 fn open(screen: &mut Screen, number: u32) {
@@ -80,7 +82,8 @@ fn open(screen: &mut Screen, number: u32) {
         go(screen, number, true);
     } else if picked == delete && screen.confirm(&title, &lines, &delete).unwrap_or(false) {
         let title = t("Deleting restore point %d", &[&number]);
-        follow(screen, "delete", &[&number.to_string()], &title);
+        let root = privilege::root("restore").verb("delete", &[&number.to_string()]);
+        follow(screen, root, &title);
     }
 }
 

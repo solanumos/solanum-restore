@@ -2,7 +2,7 @@ use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
 use solanum_common::events::{self, Answer, Ending, Event, Kind};
-use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED};
+use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED, Root};
 use solanum_common::words::t;
 
 use crate::show::{self, Done};
@@ -24,8 +24,11 @@ fn print(event: &Event) {
 }
 
 pub fn helper(verb: &str, args: &[&str], events: bool) -> Done {
-    let started = privilege::root("restore")
-        .verb(verb, args)
+    run(privilege::root("restore").verb(verb, args), events)
+}
+
+fn run(root: Root, events: bool) -> Done {
+    let started = root
         .run()
         .map_err(|error| t("Can't start restore-helper: %s", &[&error]))?;
     if events {
@@ -136,6 +139,7 @@ pub fn back(text: &str, anyway: bool, events: bool) -> Done {
         }
         return Ok(ExitCode::FAILURE);
     }
-    let verb = if anyway { "back-anyway" } else { "back" };
-    helper(verb, &[&number.to_string()], events)
+    let verb = if anyway { "anyway" } else { "to" };
+    let root = privilege::root("restore").action("back");
+    run(root.verb(verb, &[&number.to_string()]), events)
 }

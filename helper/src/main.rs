@@ -29,19 +29,20 @@ fn main() -> ExitCode {
             &t("Take a restore point", &[]),
             &t("Taking a restore point needs an administrator", &[]),
         )
-        .verb("back", NUMBER, |call| back::back(call, false))
+        .verb("to", NUMBER, |call| back::back(call, false))
+        .action("back")
+        .kept()
         .describe(
-            &t("Go back to a restore point", &[]),
-            &t("Going back to a restore point needs an administrator", &[]),
-        )
-        .verb("back-anyway", NUMBER, |call| back::back(call, true))
-        .describe(
-            &t("Go back to a restore point anyway", &[]),
+            &t("Compare a restore point with today, or go back to it", &[]),
             &t(
-                "Going back to a restore point that may not start needs an administrator",
+                "Comparing a restore point with today, or going back to it, needs an administrator",
                 &[],
             ),
         )
+        .verb("anyway", NUMBER, |call| back::back(call, true))
+        .action("back")
+        .verb("compare", NUMBER, work::compare)
+        .action("back")
         .verb("delete", NUMBER, work::delete)
         .takes(1..=20)
         .kept()
@@ -66,15 +67,6 @@ fn main() -> ExitCode {
             &t("Change how many automatic restore points are kept", &[]),
             &t(
                 "Changing how many restore points are kept needs an administrator",
-                &[],
-            ),
-        )
-        .verb("compare", NUMBER, work::compare)
-        .kept()
-        .describe(
-            &t("Compare a restore point with today", &[]),
-            &t(
-                "Comparing a restore point with today needs an administrator",
                 &[],
             ),
         )
