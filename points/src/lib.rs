@@ -1,3 +1,4 @@
+pub mod compare;
 pub mod label;
 pub mod layout;
 pub mod list;
