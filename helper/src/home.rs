@@ -26,10 +26,19 @@ const SETTINGS: [(&str, &str); 12] = [
     ("TIMELINE_LIMIT_YEARLY", "0"),
     ("NUMBER_CLEANUP", "yes"),
 ];
-const LEFT_OUT: [&str; 3] = [
-    ".cache",
-    ".local/share/Steam",
-    ".var/app/com.valvesoftware.Steam",
+const LEFT_OUT: [(&str, &[&str]); 3] = [
+    (".cache", &[]),
+    (
+        ".local/share/Steam",
+        &["/usr/games/steam", "/usr/bin/steam"],
+    ),
+    (
+        ".var/app/com.valvesoftware.Steam",
+        &[
+            "/var/lib/flatpak/app/com.valvesoftware.Steam",
+            ".local/share/flatpak/app/com.valvesoftware.Steam",
+        ],
+    ),
 ];
 
 struct Person {
@@ -103,6 +112,14 @@ fn leave_out(person: &Person, name: &str) {
     let _ = Limit::secs(60).capture("setpriv", &args);
 }
 
+fn used(person: &Person, name: &str, programs: &[&str]) -> bool {
+    programs.is_empty()
+        || fs::symlink_metadata(person.home.join(name)).is_ok()
+        || programs
+            .iter()
+            .any(|program| person.home.join(program).exists())
+}
+
 pub fn config(layout: &Layout) -> Result<bool, String> {
     if !layout.home_apart {
         return Ok(false);
@@ -118,8 +135,10 @@ pub fn config(layout: &Layout) -> Result<bool, String> {
         }
     }
     for person in people() {
-        for name in LEFT_OUT {
-            leave_out(&person, name);
+        for (name, programs) in LEFT_OUT {
+            if used(&person, name, programs) {
+                leave_out(&person, name);
+            }
         }
     }
     Ok(true)
