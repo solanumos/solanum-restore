@@ -31,7 +31,13 @@ pub fn rows() -> Result<Vec<Row>, String> {
 
 pub fn restart() -> Option<String> {
     Some(match layout::restart_first()? {
-        Some(number) => t("Restart to use restore point %d", &[&number]),
+        Some(number) => {
+            let words = t("Restart to use restore point %d", &[&number]);
+            match layout::kernel_note() {
+                Some(note) => format!("{words}. {note}"),
+                None => words,
+            }
+        }
         None => t("Restart to finish going back to a restore point", &[]),
     })
 }

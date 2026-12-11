@@ -6,7 +6,8 @@ use solanum_common::events::{self, Event, Kind};
 use solanum_common::fs as files;
 use solanum_common::words::t;
 
-use crate::layout::{FLAG, NAME};
+use crate::kernel;
+use crate::layout::{FLAG, Layout, NAME};
 use crate::top;
 
 pub const STAGING: &str = "@-going-back";
@@ -81,6 +82,14 @@ fn forget(top: &Path) -> Result<(), String> {
     }
 }
 
+fn kernel_words(number: u32) -> Option<String> {
+    let layout = Layout::read().ok()?;
+    if !layout.boot_apart {
+        return None;
+    }
+    kernel::check(Path::new("/boot"), &point(number)).words(number)
+}
+
 fn finish(top: &Path, journal: &Journal, running: u64) -> Result<(), String> {
     if top::default_id(top)? == journal.old {
         top::btrfs(&[
@@ -90,9 +99,13 @@ fn finish(top: &Path, journal: &Journal, running: u64) -> Result<(), String> {
         ])?;
     }
     if running == journal.old {
+        let mut text = format!("{}\n", journal.number);
+        if let Some(words) = kernel_words(journal.number) {
+            text.push_str(&format!("{words}\n"));
+        }
         let flag = Path::new(FLAG);
         let written = fs::create_dir_all("/run/solanum")
-            .and_then(|()| files::install(flag, format!("{}\n", journal.number).as_bytes(), 0o644));
+            .and_then(|()| files::install(flag, text.as_bytes(), 0o644));
         written.map_err(|error| t("Can't write %s: %s", &[&FLAG, &error]))?;
     }
     forget(top)?;

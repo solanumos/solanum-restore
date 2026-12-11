@@ -71,6 +71,9 @@ pub fn back(call: &Call, anyway: bool) -> Done {
         swap::go(top, number, running).map(Some)
     })?;
     let mut words = t("Restart now to use restore point %d.", &[&number]);
+    if let Some(note) = layout::kernel_note() {
+        words = format!("{words} {note}");
+    }
     if let Some(kept) = kept {
         let stays = t("The old system stays as %s until you delete it.", &[&kept]);
         words = format!("{words} {stays}");

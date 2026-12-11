@@ -145,7 +145,13 @@ pub fn starts() -> Result<(), String> {
 }
 
 pub fn went_back() -> Option<u32> {
-    crate::number(fs::read_to_string(FLAG).ok()?.trim())
+    crate::number(fs::read_to_string(FLAG).ok()?.lines().next()?.trim())
+}
+
+pub fn kernel_note() -> Option<String> {
+    let text = fs::read_to_string(FLAG).ok()?;
+    let note = text.lines().nth(1)?.trim();
+    (!note.is_empty()).then(|| note.to_string())
 }
 
 pub fn restart_first() -> Option<Option<u32>> {
