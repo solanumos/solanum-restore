@@ -4,7 +4,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, chown};
 use std::path::Path;
 
 use restore_points::layout::{self, Layout};
-use restore_points::list::{self, ROOT};
+use restore_points::list::{self, HOME, ROOT};
 use restore_points::swap;
 use restore_points::top;
 use solanum_common::events::Kind;
@@ -24,21 +24,26 @@ const TIMERS: [&str; 3] = [
     "snapper-boot.timer",
     "snapper-cleanup.timer",
 ];
-const ROOT_SETTINGS: [&str; 14] = [
-    "set-config",
-    "ALLOW_GROUPS=",
-    "SYNC_ACL=no",
-    "TIMELINE_CREATE=yes",
-    "TIMELINE_CLEANUP=yes",
-    "TIMELINE_LIMIT_HOURLY=0",
-    "TIMELINE_LIMIT_DAILY=7",
-    "TIMELINE_LIMIT_WEEKLY=4",
-    "TIMELINE_LIMIT_MONTHLY=3",
-    "TIMELINE_LIMIT_YEARLY=0",
-    "NUMBER_CLEANUP=yes",
-    "NUMBER_LIMIT=10",
-    "NUMBER_LIMIT_IMPORTANT=5",
-    "EMPTY_PRE_POST_CLEANUP=yes",
+const ROOT_SETTINGS: [(&str, &str); 13] = [
+    ("ALLOW_GROUPS", ""),
+    ("SYNC_ACL", "no"),
+    ("TIMELINE_CREATE", "yes"),
+    ("TIMELINE_CLEANUP", "yes"),
+    ("TIMELINE_LIMIT_HOURLY", "0"),
+    ("TIMELINE_LIMIT_DAILY", "7"),
+    ("TIMELINE_LIMIT_WEEKLY", "4"),
+    ("TIMELINE_LIMIT_MONTHLY", "3"),
+    ("TIMELINE_LIMIT_YEARLY", "0"),
+    ("NUMBER_CLEANUP", "yes"),
+    ("NUMBER_LIMIT", "10"),
+    ("NUMBER_LIMIT_IMPORTANT", "5"),
+    ("EMPTY_PRE_POST_CLEANUP", "yes"),
+];
+const CHANGEABLE: [&str; 4] = [
+    "TIMELINE_CREATE",
+    "TIMELINE_LIMIT_DAILY",
+    "TIMELINE_LIMIT_WEEKLY",
+    "TIMELINE_LIMIT_MONTHLY",
 ];
 
 fn failed(what: &str) -> impl Fn(io::Error) -> String + '_ {
@@ -155,46 +160,69 @@ fn snapshots(layout: &Layout) -> Result<(), String> {
         .map_err(failed("/.snapshots"))
 }
 
-fn root_config() -> Result<bool, String> {
-    if list::configured(ROOT) {
-        return Ok(false);
+fn value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines()
+        .filter_map(|line| line.trim().strip_prefix(key)?.strip_prefix('='))
+        .last()
+        .map(|value| value.trim().trim_matches('"'))
+}
+
+fn settled(template: &str) -> String {
+    let mut text = String::new();
+    let mut done = Vec::new();
+    for line in template.lines() {
+        let key = line.split_once('=').map(|(key, _)| key.trim());
+        match ROOT_SETTINGS.iter().find(|(name, _)| Some(*name) == key) {
+            Some((name, value)) if !done.contains(name) => {
+                text.push_str(&format!("{name}=\"{value}\"\n"));
+                done.push(*name);
+            }
+            Some(_) => {}
+            None => text.push_str(&format!("{line}\n")),
+        }
     }
-    let template =
-        fs::read(TEMPLATE).map_err(|error| t("Can't read %s: %s", &[&TEMPLATE, &error]))?;
-    let path = Path::new("/etc/snapper/configs").join(ROOT);
-    fs::create_dir_all("/etc/snapper/configs")
-        .and_then(|()| files::install(&path, &template, 0o640))
-        .map_err(failed("/etc/snapper/configs"))?;
+    for (name, value) in ROOT_SETTINGS
+        .iter()
+        .filter(|(name, _)| !done.contains(name))
+    {
+        text.push_str(&format!("{name}=\"{value}\"\n"));
+    }
+    text
+}
+
+fn register() -> Result<(), String> {
     defaults("SNAPPER_CONFIGS", |was| {
         let mut names: Vec<&str> = was.split_whitespace().collect();
         if !names.contains(&ROOT) {
             names.push(ROOT);
         }
         names.join(" ")
-    })?;
-    if let Err(why) = list::local(ROOT, &ROOT_SETTINGS) {
-        let _ = fs::remove_file(&path);
-        let _ = defaults("SNAPPER_CONFIGS", |was| {
-            let names: Vec<&str> = was
-                .split_whitespace()
-                .filter(|name| *name != ROOT)
-                .collect();
-            names.join(" ")
-        });
-        return Err(why);
-    }
-    Ok(true)
+    })
 }
 
-fn timers(on: bool) -> Result<(), String> {
-    let mut args = vec![if on { "enable" } else { "disable" }];
-    if Path::new("/run/systemd/system").exists() {
-        args.push("--now");
+fn root_config() -> Result<Option<String>, String> {
+    let path = Path::new("/etc/snapper/configs").join(ROOT);
+    if let Ok(text) = fs::read_to_string(&path) {
+        register()?;
+        let ours = ROOT_SETTINGS
+            .iter()
+            .filter(|(name, _)| !CHANGEABLE.contains(name))
+            .all(|(name, wanted)| value(&text, name) == Some(wanted));
+        return Ok(ours.then(|| value(&text, "TIMELINE_CREATE").unwrap_or("yes").to_string()));
     }
-    args.extend(&TIMERS[..if on { 3 } else { 2 }]);
+    let template = fs::read_to_string(TEMPLATE)
+        .map_err(|error| t("Can't read %s: %s", &[&TEMPLATE, &error]))?;
+    fs::create_dir_all("/etc/snapper/configs")
+        .and_then(|()| files::install(&path, settled(&template).as_bytes(), 0o640))
+        .map_err(failed("/etc/snapper/configs"))?;
+    register()?;
+    Ok(Some(String::from("yes")))
+}
+
+fn systemctl(args: &[&str]) -> Result<(), String> {
     let output = Limit::secs(120)
         .english()
-        .capture("systemctl", &args)
+        .capture("systemctl", args)
         .map_err(|error| t("Can't run systemctl: %s", &[&error]))?;
     match output.ok() {
         true => Ok(()),
@@ -203,6 +231,15 @@ fn timers(on: bool) -> Result<(), String> {
             &[&args.join(" "), &output.errors().trim()],
         )),
     }
+}
+
+fn timers(on: bool) -> Result<(), String> {
+    let mut args = vec![if on { "enable" } else { "disable" }];
+    if Path::new("/run/systemd/system").exists() {
+        args.push("--now");
+    }
+    args.extend(&TIMERS[..if on { 3 } else { 2 }]);
+    systemctl(&args)
 }
 
 pub fn switch(call: &Call) -> Done {
@@ -242,8 +279,17 @@ pub fn setup(call: &Call) -> Done {
     })?;
     snapshots(&layout)?;
     share(Path::new("/.snapshots"))?;
-    if root_config()? {
-        timers(true)?;
+    let made = !list::configured(ROOT) || (layout.home_apart && !list::configured(HOME));
+    let ours = root_config()?;
+    match &ours {
+        Some(create) => timers(create != "no")?,
+        None => say(
+            Kind::Warn,
+            &t(
+                "The snapper config for / wasn't made by solanum-restore, so its settings and timers stay as they are",
+                &[],
+            ),
+        ),
     }
     if crate::home::config(&layout)? {
         share(Path::new("/home/.snapshots"))?;
@@ -253,8 +299,17 @@ pub fn setup(call: &Call) -> Done {
             Some(words) => words.clone(),
             None => t("First restore point", &[]),
         };
-        list::snapper(ROOT, &["create", "--description", &words])?;
+        list::local(ROOT, &["create", "--description", &words])?;
     }
-    say(Kind::Ok, &t("Restore points are set up", &[]));
+    if made && Path::new("/run/systemd/system").exists() {
+        let _ = systemctl(&["try-restart", "snapperd.service"]);
+    }
+    say(
+        Kind::Ok,
+        &match ours {
+            Some(_) => t("Restore points are set up", &[]),
+            None => t("Restore points use the snapper config that was there", &[]),
+        },
+    );
     Ok(())
 }
