@@ -93,13 +93,18 @@ impl Layout {
     }
 }
 
-pub fn fstab_root() -> Option<(String, String)> {
-    let text = fs::read_to_string("/etc/fstab").ok()?;
+fn fstab_roots() -> Vec<(String, String)> {
+    let text = fs::read_to_string("/etc/fstab").unwrap_or_default();
     text.lines()
         .map(str::split_whitespace)
         .filter_map(|mut fields| Some((fields.next()?, fields.next()?, fields.nth(1)?)))
-        .find(|(spec, file, _)| !spec.starts_with('#') && *file == "/")
+        .filter(|(spec, file, _)| !spec.starts_with('#') && *file == "/")
         .map(|(spec, _, options)| (spec.to_string(), options.to_string()))
+        .collect()
+}
+
+pub fn fstab_root() -> Option<(String, String)> {
+    fstab_roots().into_iter().next()
 }
 
 fn ours(option: &str) -> bool {
@@ -107,26 +112,29 @@ fn ours(option: &str) -> bool {
 }
 
 pub fn starts() -> Result<(), String> {
-    let Some((_, options)) = fstab_root() else {
+    let roots = fstab_roots();
+    if roots.is_empty() {
         return Err(t("/etc/fstab has no line for /", &[]));
-    };
-    if options
-        .split(',')
-        .any(|option| option.starts_with("subvolid="))
-    {
-        return Err(t(
-            "/etc/fstab starts / by subvolid=, so going back wouldn't change what starts. It needs subvol=@ instead.",
-            &[],
-        ));
     }
-    if !options.split(',').any(ours) {
-        return Err(t("/etc/fstab doesn't start / from subvol=@", &[]));
+    for (_, options) in &roots {
+        if options
+            .split(',')
+            .any(|option| option.starts_with("subvolid="))
+        {
+            return Err(t(
+                "/etc/fstab starts / by subvolid=, so going back wouldn't change what starts. It needs subvol=@ instead.",
+                &[],
+            ));
+        }
+        if !options.split(',').any(ours) {
+            return Err(t("/etc/fstab doesn't start / from subvol=@", &[]));
+        }
     }
     let line = fs::read_to_string("/proc/cmdline").unwrap_or_default();
     let flags = line
         .split_whitespace()
-        .filter_map(|word| word.strip_prefix("rootflags="))
-        .flat_map(|flags| flags.split(','));
+        .filter_map(|word| word.trim_matches('"').strip_prefix("rootflags="))
+        .flat_map(|flags| flags.trim_matches('"').split(','));
     for flag in flags {
         if flag.starts_with("subvolid=") {
             return Err(t(
