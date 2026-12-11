@@ -162,12 +162,12 @@ fn value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
         .map(|value| value.trim().trim_matches('"'))
 }
 
-fn settled(template: &str) -> String {
+fn settled(template: &str, settings: &[(&str, &str)]) -> String {
     let mut text = String::new();
     let mut done = Vec::new();
     for line in template.lines() {
         let key = line.split_once('=').map(|(key, _)| key.trim());
-        match ROOT_SETTINGS.iter().find(|(name, _)| Some(*name) == key) {
+        match settings.iter().find(|(name, _)| Some(*name) == key) {
             Some((name, value)) if !done.contains(name) => {
                 text.push_str(&format!("{name}=\"{value}\"\n"));
                 done.push(*name);
@@ -176,41 +176,43 @@ fn settled(template: &str) -> String {
             None => text.push_str(&format!("{line}\n")),
         }
     }
-    for (name, value) in ROOT_SETTINGS
-        .iter()
-        .filter(|(name, _)| !done.contains(name))
-    {
+    for (name, value) in settings.iter().filter(|(name, _)| !done.contains(name)) {
         text.push_str(&format!("{name}=\"{value}\"\n"));
     }
     text
 }
 
-fn register() -> Result<(), String> {
+pub fn register(config: &str) -> Result<(), String> {
     defaults("SNAPPER_CONFIGS", |was| {
         let mut names: Vec<&str> = was.split_whitespace().collect();
-        if !names.contains(&ROOT) {
-            names.push(ROOT);
+        if !names.contains(&config) {
+            names.push(config);
         }
         names.join(" ")
     })
 }
 
+pub fn write(config: &str, settings: &[(&str, &str)]) -> Result<(), String> {
+    let template = fs::read_to_string(TEMPLATE)
+        .map_err(|error| t("Can't read %s: %s", &[&TEMPLATE, &error]))?;
+    let path = Path::new("/etc/snapper/configs").join(config);
+    fs::create_dir_all("/etc/snapper/configs")
+        .and_then(|()| files::install(&path, settled(&template, settings).as_bytes(), 0o640))
+        .map_err(failed("/etc/snapper/configs"))?;
+    register(config)
+}
+
 fn root_config() -> Result<Option<String>, String> {
     let path = Path::new("/etc/snapper/configs").join(ROOT);
     if let Ok(text) = fs::read_to_string(&path) {
-        register()?;
+        register(ROOT)?;
         let ours = ROOT_SETTINGS
             .iter()
             .filter(|(name, _)| !CHANGEABLE.contains(name))
             .all(|(name, wanted)| value(&text, name) == Some(wanted));
         return Ok(ours.then(|| value(&text, "TIMELINE_CREATE").unwrap_or("yes").to_string()));
     }
-    let template = fs::read_to_string(TEMPLATE)
-        .map_err(|error| t("Can't read %s: %s", &[&TEMPLATE, &error]))?;
-    fs::create_dir_all("/etc/snapper/configs")
-        .and_then(|()| files::install(&path, settled(&template).as_bytes(), 0o640))
-        .map_err(failed("/etc/snapper/configs"))?;
-    register()?;
+    write(ROOT, &ROOT_SETTINGS)?;
     Ok(Some(String::from("yes")))
 }
 

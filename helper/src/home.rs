@@ -9,20 +9,22 @@ use solanum_common::events::Kind;
 use solanum_common::run::Limit;
 use solanum_common::words::t;
 
+use crate::setup;
 use crate::work::say;
 
-const SETTINGS: [&str; 11] = [
-    "set-config",
-    "ALLOW_GROUPS=",
-    "SYNC_ACL=no",
-    "TIMELINE_CREATE=yes",
-    "TIMELINE_CLEANUP=yes",
-    "TIMELINE_LIMIT_HOURLY=24",
-    "TIMELINE_LIMIT_DAILY=7",
-    "TIMELINE_LIMIT_WEEKLY=0",
-    "TIMELINE_LIMIT_MONTHLY=0",
-    "TIMELINE_LIMIT_YEARLY=0",
-    "NUMBER_CLEANUP=yes",
+const SETTINGS: [(&str, &str); 12] = [
+    ("SUBVOLUME", "/home"),
+    ("FSTYPE", "btrfs"),
+    ("ALLOW_GROUPS", ""),
+    ("SYNC_ACL", "no"),
+    ("TIMELINE_CREATE", "yes"),
+    ("TIMELINE_CLEANUP", "yes"),
+    ("TIMELINE_LIMIT_HOURLY", "24"),
+    ("TIMELINE_LIMIT_DAILY", "7"),
+    ("TIMELINE_LIMIT_WEEKLY", "0"),
+    ("TIMELINE_LIMIT_MONTHLY", "0"),
+    ("TIMELINE_LIMIT_YEARLY", "0"),
+    ("NUMBER_CLEANUP", "yes"),
 ];
 const LEFT_OUT: [&str; 3] = [
     ".cache",
@@ -105,11 +107,14 @@ pub fn config(layout: &Layout) -> Result<bool, String> {
     if !layout.home_apart {
         return Ok(false);
     }
-    if !list::configured(HOME) {
-        list::local(HOME, &["create-config", "--fstype", "btrfs", "/home"])?;
-        if let Err(why) = list::local(HOME, &SETTINGS) {
-            let _ = list::local(HOME, &["delete-config"]);
-            return Err(why);
+    match list::configured(HOME) {
+        true => setup::register(HOME)?,
+        false => {
+            let snapshots = list::folder(HOME);
+            if !top::subvolume(&snapshots) {
+                top::btrfs(&["subvolume", "create", &snapshots.to_string_lossy()])?;
+            }
+            setup::write(HOME, &SETTINGS)?;
         }
     }
     for person in people() {
