@@ -30,27 +30,35 @@ fn take(screen: &mut Screen) {
     follow(screen, root, &t("Taking a restore point", &[]));
 }
 
-fn go(screen: &mut Screen, number: u32, anyway: bool) {
-    let ask = t(
-        "To go back to restore point %d, type %d",
-        &[&number, &number],
-    );
-    let ask = match anyway {
-        true => format!(
-            "{} {ask}",
-            t(
-                "This is crucial. Going back anyway means you accept the risks.",
-                &[]
-            )
+fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
+    if let Some(risk) = risk {
+        let title = t("Restore point %d", &[&number]);
+        let crucial = t(
+            "This is crucial: %s Going back anyway means you accept that risk.",
+            &[&risk],
+        );
+        let yes = t("Go back to it anyway", &[]);
+        if !screen.confirm(&title, &[&crucial], &yes).unwrap_or(false) {
+            screen.notice(&t("Nothing changed", &[]));
+            return;
+        }
+    }
+    let ask = match risk {
+        Some(_) => t(
+            "To go back to restore point %d anyway, type %d",
+            &[&number, &number],
         ),
-        false => ask,
+        None => t(
+            "To go back to restore point %d, type %d",
+            &[&number, &number],
+        ),
     };
     let typed = screen.input(&ask, "");
     if !matches!(typed, Ok(Some(text)) if text.trim() == number.to_string()) {
         screen.notice(&t("Nothing changed", &[]));
         return;
     }
-    let verb = if anyway { "anyway" } else { "to" };
+    let verb = if risk.is_some() { "anyway" } else { "to" };
     let title = t("Going back to restore point %d", &[&number]);
     let root = privilege::root("restore").action("back");
     follow(screen, root.verb(verb, &[&number.to_string()]), &title);
@@ -58,28 +66,17 @@ fn go(screen: &mut Screen, number: u32, anyway: bool) {
 
 fn open(screen: &mut Screen, number: u32) {
     let (lines, kernel) = match show::comparison(number) {
-        Ok(seen) => (seen.lines(), seen.kernel.is_some()),
-        Err(why) => (vec![why], false),
+        Ok(seen) => (seen.lines(), seen.kernel),
+        Err(why) => (vec![why], None),
     };
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-    let (back, anyway, delete) = (
-        t("Go back to it", &[]),
-        t("Go back to it anyway", &[]),
-        t("Delete it", &[]),
-    );
-    let mut choices = vec![back.as_str()];
-    if kernel {
-        choices.push(&anyway);
-    }
-    choices.push(&delete);
+    let (back, delete) = (t("Go back to it", &[]), t("Delete it", &[]));
     let title = t("Restore point %d", &[&number]);
-    let Ok(Some(picked)) = screen.choose(&title, &lines, &choices) else {
+    let Ok(Some(picked)) = screen.choose(&title, &lines, &[&back, &delete]) else {
         return;
     };
     if picked == back {
-        go(screen, number, false);
-    } else if picked == anyway {
-        go(screen, number, true);
+        go(screen, number, kernel.as_deref());
     } else if picked == delete && screen.confirm(&title, &lines, &delete).unwrap_or(false) {
         let title = t("Deleting restore point %d", &[&number]);
         let root = privilege::root("restore").verb("delete", &[&number.to_string()]);
