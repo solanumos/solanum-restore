@@ -1,6 +1,6 @@
 use std::fs::{self, DirBuilder};
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, chown};
 use std::path::Path;
 
 use restore_points::layout::{self, Layout};
@@ -26,8 +26,8 @@ const TIMERS: [&str; 3] = [
 ];
 const ROOT_SETTINGS: [&str; 14] = [
     "set-config",
-    "ALLOW_GROUPS=sudo",
-    "SYNC_ACL=yes",
+    "ALLOW_GROUPS=",
+    "SYNC_ACL=no",
     "TIMELINE_CREATE=yes",
     "TIMELINE_CLEANUP=yes",
     "TIMELINE_LIMIT_HOURLY=0",
@@ -43,6 +43,46 @@ const ROOT_SETTINGS: [&str; 14] = [
 
 fn failed(what: &str) -> impl Fn(io::Error) -> String + '_ {
     move |error| t("Can't change %s: %s", &[&what, &error])
+}
+
+fn group(name: &str) -> Option<u32> {
+    let text = fs::read_to_string("/etc/group").ok()?;
+    text.lines().find_map(|line| {
+        let mut fields = line.split(':');
+        (fields.next()? == name).then_some(())?;
+        fields.nth(1)?.parse().ok()
+    })
+}
+
+pub fn share(folder: &Path) -> Result<(), String> {
+    let gid = group("sudo");
+    let mode = if gid.is_some() { 0o2750 } else { 0o750 };
+    let shown = folder.display().to_string();
+    chown(folder, Some(0), Some(gid.unwrap_or(0)))
+        .and_then(|()| fs::set_permissions(folder, fs::Permissions::from_mode(mode)))
+        .map_err(failed(&shown))?;
+    let Some(gid) = gid else {
+        return Ok(());
+    };
+    let entries = fs::read_dir(folder).map_err(failed(&shown))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let numbered = entry.file_name().to_str().and_then(restore_points::number);
+        let Ok(info) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if numbered.is_none() || !info.is_dir() || info.uid() != 0 {
+            continue;
+        }
+        let _ = chown(&path, Some(0), Some(gid)).and_then(|()| {
+            fs::set_permissions(
+                &path,
+                fs::Permissions::from_mode(info.mode() & 0o777 | 0o2000),
+            )
+        });
+        let _ = chown(path.join("info.xml"), Some(0), Some(gid));
+    }
+    Ok(())
 }
 
 pub fn defaults(key: &str, value: impl Fn(&str) -> String) -> Result<(), String> {
@@ -201,10 +241,13 @@ pub fn setup(call: &Call) -> Done {
         Ok(())
     })?;
     snapshots(&layout)?;
+    share(Path::new("/.snapshots"))?;
     if root_config()? {
         timers(true)?;
     }
-    crate::home::config(&layout)?;
+    if crate::home::config(&layout)? {
+        share(Path::new("/home/.snapshots"))?;
+    }
     if list::points(ROOT)?.is_empty() {
         let words = match call.args.first() {
             Some(words) => words.clone(),

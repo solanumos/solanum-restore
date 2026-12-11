@@ -9,8 +9,8 @@ use solanum_common::run::Limit;
 
 const SETTINGS: [&str; 11] = [
     "set-config",
-    "ALLOW_GROUPS=sudo",
-    "SYNC_ACL=yes",
+    "ALLOW_GROUPS=",
+    "SYNC_ACL=no",
     "TIMELINE_CREATE=yes",
     "TIMELINE_CLEANUP=yes",
     "TIMELINE_LIMIT_HOURLY=24",
@@ -93,9 +93,9 @@ fn leave_out(person: &Person, name: &str) {
     let _ = Limit::secs(60).capture("setpriv", &args);
 }
 
-pub fn config(layout: &Layout) -> Result<(), String> {
+pub fn config(layout: &Layout) -> Result<bool, String> {
     if !layout.home_apart {
-        return Ok(());
+        return Ok(false);
     }
     if !list::configured(HOME) {
         list::local(HOME, &["create-config", "--fstype", "btrfs", "/home"])?;
@@ -109,5 +109,5 @@ pub fn config(layout: &Layout) -> Result<(), String> {
             leave_out(&person, name);
         }
     }
-    Ok(())
+    Ok(true)
 }
