@@ -1,0 +1,1 @@
+DPkg::Pre-Invoke { "if [ -e /run/solanum/restore-point ]; then echo 'You went back to an earlier restore point, so packages stay as they are until you restart.' >&2; exit 1; fi"; };
