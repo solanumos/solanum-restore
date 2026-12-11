@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -53,11 +54,17 @@ fn mine() -> Result<(PathBuf, PathBuf), String> {
 }
 
 fn inside(home: &Path, text: &str) -> Result<PathBuf, String> {
-    let path = Path::new(text);
-    let relative = match path.strip_prefix(home) {
-        Ok(relative) => relative,
-        Err(_) if path.is_relative() => path,
-        Err(_) => return Err(t("%s isn't in your home", &[&text])),
+    if text.is_empty() {
+        return Ok(PathBuf::new());
+    }
+    let mut path = PathBuf::from(text);
+    if path.is_relative() {
+        let here = env::current_dir()
+            .map_err(|error| t("Can't tell which folder you are in: %s", &[&error]))?;
+        path = here.join(path);
+    }
+    let Ok(relative) = path.strip_prefix(home) else {
+        return Err(t("%s isn't in your home", &[&text]));
     };
     match relative
         .components()
