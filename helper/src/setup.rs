@@ -201,7 +201,7 @@ pub fn setup(call: &Call) -> Done {
             Some(words) => words.clone(),
             None => t("First restore point", &[]),
         };
-        list::local(ROOT, &["create", "--description", &words])?;
+        list::snapper(ROOT, &["create", "--description", &words])?;
     }
     say(Kind::Ok, &t("Restore points are set up", &[]));
     Ok(())
