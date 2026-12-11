@@ -4,7 +4,7 @@ use restore_points::compare::{self, Comparison};
 use restore_points::label;
 use restore_points::layout::{self, Layout};
 use restore_points::list::{self, ROOT, Row};
-use restore_points::old;
+use restore_points::old::{self, Old};
 use serde_json::json;
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED};
@@ -42,6 +42,12 @@ pub fn restart() -> Option<String> {
     })
 }
 
+pub fn old_line(old: &Old) -> String {
+    let before = t("The system before you went back", &[]);
+    let date = label::short(&old.date);
+    format!("{:>5}  {date}  {before}: {}", "", old.name)
+}
+
 pub fn list(json: bool) -> Done {
     let rows = rows()?;
     let went_back = layout::went_back();
@@ -77,8 +83,7 @@ pub fn list(json: bool) -> Done {
         println!("{}", row.line());
     }
     for old in olds.iter().rev() {
-        let date = label::short(&old.date);
-        println!("{:>5}  {date}  {before}: {}", "", old.name);
+        println!("{}", old_line(old));
     }
     Ok(ExitCode::SUCCESS)
 }

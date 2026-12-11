@@ -1,5 +1,6 @@
 use std::process::ExitCode;
 
+use restore_points::old;
 use solanum_common::privilege::{self, Root};
 use solanum_common::tui::{self, Page, Row, Screen};
 use solanum_common::words::t;
@@ -84,6 +85,19 @@ fn open(screen: &mut Screen, number: u32) {
     }
 }
 
+fn forget(screen: &mut Screen, name: &str) {
+    let title = t("The system before you went back", &[]);
+    let line = t(
+        "%s holds the system as it was before you went back. Deleting it frees its room, and can't be undone.",
+        &[&name],
+    );
+    let delete = t("Delete it", &[]);
+    if screen.confirm(&title, &[&line], &delete).unwrap_or(false) {
+        let root = privilege::root("restore").verb("delete-old", &[name]);
+        follow(screen, root, &t("Deleting %s", &[&name]));
+    }
+}
+
 fn rows() -> Vec<Row> {
     let mut rows = Vec::new();
     let heading = t("Restore points", &[]);
@@ -103,6 +117,10 @@ fn rows() -> Vec<Row> {
                 rows.push(row.on_change(move |_, screen| open(screen, number)));
             }
         }
+    }
+    for old in old::read().into_iter().rev() {
+        let row = Row::button(&show::old_line(&old), &t("Open", &[]));
+        rows.push(row.on_change(move |_, screen| forget(screen, &old.name)));
     }
     rows
 }
