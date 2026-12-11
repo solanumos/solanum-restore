@@ -4,6 +4,7 @@ use solanum_common::privilege;
 use solanum_common::tui::{self, Page, Row, Screen};
 use solanum_common::words::t;
 
+use crate::act;
 use crate::show::{self, Done};
 
 fn follow(screen: &mut Screen, verb: &str, args: &[&str], title: &str) {
@@ -20,6 +21,10 @@ fn take(screen: &mut Screen) {
         return;
     };
     let words = words.trim();
+    if let Err(why) = act::fits(words) {
+        screen.notice(&why);
+        return;
+    }
     let args: &[&str] = if words.is_empty() { &[] } else { &[words] };
     follow(screen, "take", args, &t("Taking a restore point", &[]));
 }

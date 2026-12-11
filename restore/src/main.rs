@@ -11,17 +11,32 @@ use solanum_common::events::{self, Event, Kind};
 use solanum_common::tui;
 use solanum_common::words::{self, t};
 
-fn flag(args: &mut Vec<String>, name: &str) -> bool {
-    let before = args.len();
-    args.retain(|arg| arg != name);
-    args.len() != before
+const OPTIONS: [&str; 4] = ["--json", "--events", "--anyway", "--copy"];
+
+fn split(all: Vec<String>) -> Result<(Vec<String>, Vec<String>), String> {
+    let (mut words, mut options, mut ended) = (Vec::new(), Vec::new(), false);
+    for arg in all {
+        if ended {
+            words.push(arg);
+        } else if arg == "--" {
+            ended = true;
+        } else if arg.starts_with('-') && arg.len() > 1 {
+            if !OPTIONS.contains(&arg.as_str()) {
+                return Err(t("solanum-restore has no option %s", &[&arg]));
+            }
+            options.push(arg);
+        } else {
+            words.push(arg);
+        }
+    }
+    Ok((words, options))
 }
 
 fn usage() -> ExitCode {
     eprintln!(
         "{}",
         t(
-            "usage: solanum-restore [list | compare N | take [WORDS] | back N [--anyway] | delete N… | delete @-OLD | keep daily N weekly N monthly N | on | off | setup | home list | home files N [PATH] | home put-back N PATH [--copy] | bar] [--json] [--events]",
+            "usage: solanum-restore [list | compare N | take [WORDS] | back N [--anyway] | delete N… | delete @-OLD | keep daily N weekly N monthly N | on | off | setup | home list | home files N [PATH] | home put-back N [--copy] [--] PATH | bar] [--json] [--events]",
             &[]
         )
     );
@@ -30,12 +45,21 @@ fn usage() -> ExitCode {
 
 fn main() -> ExitCode {
     words::start("solanum-restore");
-    let mut args: Vec<String> = env::args().skip(1).collect();
-    let json = flag(&mut args, "--json");
-    let events = flag(&mut args, "--events");
-    let anyway = flag(&mut args, "--anyway");
-    let copy = flag(&mut args, "--copy");
+    let (args, options) = match split(env::args().skip(1).collect()) {
+        Ok(split) => split,
+        Err(why) => {
+            eprintln!("solanum-restore: {why}");
+            return usage();
+        }
+    };
+    let has = |name: &str| options.iter().any(|option| option == name);
+    let (json, events) = (has("--json"), has("--events"));
+    let (anyway, copy) = (has("--anyway"), has("--copy"));
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let putting = words.get(..2) == Some(&["home", "put-back"][..]);
+    if (anyway && words.first() != Some(&"back")) || (copy && !putting) {
+        return usage();
+    }
     let done = match words.as_slice() {
         [] if !json && !events && tui::usable() => page::run(),
         [] | ["list"] => show::list(json),

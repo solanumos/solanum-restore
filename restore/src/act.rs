@@ -54,12 +54,34 @@ pub fn helper(verb: &str, args: &[&str], events: bool) -> Done {
     Ok(code(&ending))
 }
 
+pub fn fits(words: &str) -> Result<(), String> {
+    let marks = |letter: char| matches!(letter, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    if words.chars().count() > 80 {
+        return Err(t("Words for a restore point take at most 80 letters", &[]));
+    }
+    if words.starts_with('-') {
+        return Err(t("Words for a restore point can't start with -", &[]));
+    }
+    if words
+        .chars()
+        .any(|letter| letter.is_control() || marks(letter))
+    {
+        return Err(t(
+            "Words for a restore point can't hold control characters or direction marks",
+            &[],
+        ));
+    }
+    Ok(())
+}
+
 pub fn take(words: &[&str], events: bool) -> Done {
     let words = words.join(" ");
-    match words.trim().is_empty() {
-        true => helper("take", &[], events),
-        false => helper("take", &[words.trim()], events),
+    let words = words.trim();
+    if words.is_empty() {
+        return helper("take", &[], events);
     }
+    fits(words)?;
+    helper("take", &[words], events)
 }
 
 fn typed(lines: &[String], ask: &str, events: bool) -> String {
