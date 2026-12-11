@@ -15,7 +15,10 @@ fn flag(args: &mut Vec<String>, name: &str) -> bool {
 fn usage() -> ExitCode {
     eprintln!(
         "{}",
-        t("usage: solanum-restore [list] [--json] [--events]", &[])
+        t(
+            "usage: solanum-restore [list | compare N] [--json] [--events]",
+            &[]
+        )
     );
     ExitCode::from(2)
 }
@@ -28,6 +31,7 @@ fn main() -> ExitCode {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let done = match words.as_slice() {
         [] | ["list"] => show::list(json),
+        ["compare", number] => show::compare(number, json, events),
         _ => return usage(),
     };
     match done {
