@@ -38,6 +38,7 @@ pub fn ready() -> Result<(), String> {
 pub fn take(call: &Call) -> Done {
     let _held = changing()?;
     ready()?;
+    trim();
     let words = match call.args.first() {
         Some(words) => words.clone(),
         None => t("Taken by hand", &[]),
@@ -77,4 +78,50 @@ pub fn keep(call: &Call) -> Done {
         ),
     );
     Ok(())
+}
+
+const FULL: f64 = 0.85;
+const NEWEST: usize = 3;
+
+fn used() -> Option<f64> {
+    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+    let root = c"/";
+    if unsafe { libc::statvfs(root.as_ptr(), &mut stat) } != 0 || stat.f_blocks == 0 {
+        return None;
+    }
+    Some(1.0 - stat.f_bavail as f64 / stat.f_blocks as f64)
+}
+
+pub fn trim() {
+    let Ok(points) = list::points(ROOT) else {
+        return;
+    };
+    let mut spare: Vec<u32> = points
+        .iter()
+        .filter(|point| point.cleanup == "timeline" || point.cleanup == "number")
+        .map(|point| point.number)
+        .collect();
+    spare.sort_unstable();
+    spare.truncate(spare.len().saturating_sub(NEWEST));
+    let mut stuck = 0;
+    for number in spare {
+        let Some(before) = used() else {
+            return;
+        };
+        if before < FULL || stuck >= 2 {
+            return;
+        }
+        if list::snapper(ROOT, &["delete", "--sync", &number.to_string()]).is_err() {
+            return;
+        }
+        say(
+            Kind::Note,
+            &t(
+                "Deleted automatic restore point %d to free space",
+                &[&number],
+            ),
+        );
+        let freed = used().is_some_and(|after| before - after >= 0.01);
+        stuck = if freed { 0 } else { stuck + 1 };
+    }
 }
