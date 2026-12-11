@@ -43,10 +43,10 @@ pub fn back(call: &Call, anyway: bool) -> Done {
     }
     let running = work::running()?;
     let _awake = awake();
-    top::within(&layout.source, |top| {
+    let kept = top::within(&layout.source, |top| {
         if let Recovered::Finished(done) = swap::recover(top, running)? {
             return match done == number {
-                true => Ok(()),
+                true => Ok(None),
                 false => Err(work::restart_first(Some(done))),
             };
         }
@@ -68,11 +68,13 @@ pub fn back(call: &Call, anyway: bool) -> Done {
                 &t("These stay with the old system: %s", &[&names]),
             );
         }
-        swap::go(top, number, running)
+        swap::go(top, number, running).map(Some)
     })?;
-    say(
-        Kind::Ok,
-        &t("Restart now to use restore point %d", &[&number]),
-    );
+    let mut words = t("Restart now to use restore point %d.", &[&number]);
+    if let Some(kept) = kept {
+        let stays = t("The old system stays as %s until you delete it.", &[&kept]);
+        words = format!("{words} {stays}");
+    }
+    say(Kind::Ok, &words);
     Ok(())
 }

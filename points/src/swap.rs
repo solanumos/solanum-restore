@@ -95,7 +95,9 @@ fn finish(top: &Path, journal: &Journal, running: u64) -> Result<(), String> {
             .and_then(|()| files::install(flag, format!("{}\n", journal.number).as_bytes(), 0o644));
         written.map_err(|error| t("Can't write %s: %s", &[&FLAG, &error]))?;
     }
-    forget(top)
+    forget(top)?;
+    let _ = crate::old::write(top);
+    Ok(())
 }
 
 pub fn recover(top: &Path, running: u64) -> Result<Recovered, String> {
@@ -165,7 +167,7 @@ fn free(top: &Path, base: &str) -> String {
     name
 }
 
-pub fn go(top: &Path, number: u32, running: u64) -> Result<(), String> {
+pub fn go(top: &Path, number: u32, running: u64) -> Result<String, String> {
     let (root, staging) = (top.join(NAME), top.join(STAGING));
     if fs::symlink_metadata(&staging).is_ok() {
         return Err(t(
@@ -209,18 +211,18 @@ pub fn go(top: &Path, number: u32, running: u64) -> Result<(), String> {
         finish(top, &journal, running)
     })();
     let Err(why) = swapped else {
-        return Ok(());
+        return Ok(journal.kept);
     };
     match recover(top, running) {
         Ok(Recovered::Undone) => Err(format!("{why} {}", t("Nothing was changed.", &[]))),
         Ok(_) => {
             say(Kind::Warn, &why);
-            Ok(())
+            Ok(journal.kept)
         }
         Err(again) if top::id(&root).is_ok_and(|id| id != running) => {
             say(Kind::Warn, &why);
             say(Kind::Warn, &again);
-            Ok(())
+            Ok(journal.kept)
         }
         Err(_) => Err(why),
     }

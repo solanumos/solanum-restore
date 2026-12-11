@@ -3,6 +3,7 @@ pub mod kernel;
 pub mod label;
 pub mod layout;
 pub mod list;
+pub mod old;
 pub mod swap;
 pub mod top;
 

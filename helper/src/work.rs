@@ -4,6 +4,7 @@ use std::path::Path;
 use restore_points::compare;
 use restore_points::layout::{self, Layout};
 use restore_points::list::{self, Point, ROOT};
+use restore_points::old;
 use restore_points::swap;
 use restore_points::top;
 use solanum_common::events::{self, Event, Kind};
@@ -104,6 +105,39 @@ pub fn delete(call: &Call) -> Done {
         Kind::Ok,
         &t("Deleted restore point %s", &[&numbers.join(", ")]),
     );
+    Ok(())
+}
+
+pub fn delete_old(call: &Call) -> Done {
+    let name = call.args[0].clone();
+    let _held = changing()?;
+    recover()?;
+    ready()?;
+    let layout = Layout::read()?;
+    let running = running()?;
+    top::within(&layout.source, |top| {
+        let path = top.join(&name);
+        if old::date(&name).is_none() || !top::subvolume(&path) {
+            let _ = old::write(top);
+            return Err(t("There's no old system %s", &[&name]));
+        }
+        let id = top::id(&path)
+            .map_err(|error| t("Can't tell which subvolume %s is: %s", &[&name, &error]))?;
+        if id == running || top::default_id(top)? == id {
+            return Err(t("%s is the system that starts, so it stays", &[&name]));
+        }
+        let nested = top::nested(top, &name);
+        if !nested.is_empty() {
+            let names = nested.join(", ");
+            return Err(t(
+                "%s holds other subvolumes, so it stays: %s",
+                &[&name, &names],
+            ));
+        }
+        top::btrfs(&["subvolume", "delete", &path.to_string_lossy()])?;
+        old::write(top)
+    })?;
+    say(Kind::Ok, &t("Deleted %s", &[&name]));
     Ok(())
 }
 

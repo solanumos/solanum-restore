@@ -11,6 +11,7 @@ use solanum_common::words::{self, t};
 const NUMBER: &str = "[1-9][0-9]{0,5}";
 const WORDS: &str = "[^\\x00-\\x1f\\x7f]{1,80}";
 const SMALL: &str = "[0-9]{1,3}";
+const OLD: &str = "@-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}\\.[0-9]{2}(-[0-9]{1,3})?";
 
 fn main() -> ExitCode {
     words::start("solanum-restore");
@@ -47,6 +48,12 @@ fn main() -> ExitCode {
         .describe(
             &t("Delete restore points", &[]),
             &t("Deleting restore points needs an administrator", &[]),
+        )
+        .verb("delete-old", OLD, work::delete_old)
+        .kept()
+        .describe(
+            &t("Delete an old system kept by going back", &[]),
+            &t("Deleting an old system needs an administrator", &[]),
         )
         .verb("keep", "daily", work::keep)
         .then(SMALL)
