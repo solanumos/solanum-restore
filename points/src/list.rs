@@ -1,8 +1,11 @@
-use std::path::Path;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
 
-use serde_json::Value;
 use solanum_common::run::Limit;
 use solanum_common::words::t;
+
+use crate::label;
 
 pub const ROOT: &str = "root";
 pub const HOME: &str = "home";
@@ -75,51 +78,89 @@ pub fn configured(config: &str) -> bool {
     Path::new("/etc/snapper/configs").join(config).exists()
 }
 
-fn point(value: &Value) -> Option<Point> {
-    let text = |key: &str| {
-        value
-            .get(key)
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string()
-    };
-    let count = |value: Option<&Value>| {
-        value
-            .and_then(Value::as_u64)
-            .and_then(|n| n.try_into().ok())
-    };
-    let kind = match text("type").as_str() {
+pub fn folder(config: &str) -> PathBuf {
+    match config {
+        HOME => PathBuf::from("/home/.snapshots"),
+        _ => PathBuf::from("/.snapshots"),
+    }
+}
+
+fn tag<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let (open, close) = (format!("<{name}>"), format!("</{name}>"));
+    let start = text.find(&open)? + open.len();
+    let end = start + text[start..].find(&close)?;
+    Some(&text[start..end])
+}
+
+fn unescape(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+fn userdata(text: &str, key: &str) -> Option<String> {
+    text.split("<userdata>")
+        .skip(1)
+        .find(|block| tag(block, "key").is_some_and(|name| unescape(name) == key))
+        .and_then(|block| tag(block, "value"))
+        .map(unescape)
+}
+
+fn seconds(utc: &str) -> Option<i64> {
+    let (day, time) = utc.trim().split_once(' ')?;
+    let mut parts = day.split('-').chain(time.split(':'));
+    let mut next = || parts.next()?.parse::<i32>().ok();
+    let mut when: libc::tm = unsafe { std::mem::zeroed() };
+    when.tm_year = next()? - 1900;
+    when.tm_mon = next()? - 1;
+    when.tm_mday = next()?;
+    when.tm_hour = next()?;
+    when.tm_min = next()?;
+    when.tm_sec = next()?;
+    let seconds = unsafe { libc::timegm(&mut when) };
+    (seconds != -1).then_some(seconds)
+}
+
+fn info(path: &Path) -> Option<Point> {
+    let text = fs::read_to_string(path).ok()?;
+    let kind = match tag(&text, "type")?.trim() {
         "pre" => Kind::Pre,
         "post" => Kind::Post,
         _ => Kind::Single,
     };
-    let packages = value
-        .get("userdata")
-        .and_then(|data| data.get("packages"))
-        .and_then(Value::as_str)
-        .and_then(|count| count.parse().ok());
+    let count = |name: &str| tag(&text, name).and_then(|number| number.trim().parse().ok());
+    let words = |name: &str| tag(&text, name).map(unescape).unwrap_or_default();
     Some(Point {
-        number: count(value.get("number"))?,
+        number: count("num")?,
         kind,
-        pre: count(value.get("pre-number")),
-        date: text("date"),
-        description: text("description"),
-        cleanup: text("cleanup"),
-        packages,
+        pre: count("pre_num"),
+        date: tag(&text, "date")
+            .and_then(seconds)
+            .map(label::at)
+            .unwrap_or_default(),
+        description: words("description"),
+        cleanup: words("cleanup"),
+        packages: userdata(&text, "packages").and_then(|count| count.parse().ok()),
     })
 }
 
 pub fn points(config: &str) -> Result<Vec<Point>, String> {
-    let text = snapper(config, &["--jsonout", "list"])?;
-    let value: Value = serde_json::from_str(&text)
-        .map_err(|error| t("snapper's list isn't JSON: %s", &[&error]))?;
-    let all = value.get(config).and_then(Value::as_array);
-    Ok(all
-        .into_iter()
+    let folder = folder(config);
+    let entries = fs::read_dir(&folder).map_err(|error| match error.kind() {
+        io::ErrorKind::PermissionDenied => {
+            t("Only administrators can read %s", &[&folder.display()])
+        }
+        _ => t("Can't read %s: %s", &[&folder.display(), &error]),
+    })?;
+    let mut points: Vec<Point> = entries
         .flatten()
-        .filter_map(point)
-        .filter(|point| point.number > 0)
-        .collect())
+        .filter_map(|entry| crate::number(entry.file_name().to_str()?))
+        .filter_map(|number| info(&folder.join(number.to_string()).join("info.xml")))
+        .collect();
+    points.sort_by_key(|point| point.number);
+    Ok(points)
 }
 
 pub fn rows(points: &[Point]) -> Vec<Row> {
