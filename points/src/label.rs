@@ -102,3 +102,13 @@ impl Row {
         )
     }
 }
+
+pub fn at(seconds: i64) -> String {
+    let mut when: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&seconds, &mut when) }.is_null() {
+        return String::new();
+    }
+    let (year, month, day) = (when.tm_year + 1900, when.tm_mon + 1, when.tm_mday);
+    let (hour, minute, second) = (when.tm_hour, when.tm_min, when.tm_sec);
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}")
+}

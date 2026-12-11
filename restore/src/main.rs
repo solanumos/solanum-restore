@@ -1,4 +1,5 @@
 mod act;
+mod home;
 mod show;
 
 use std::env;
@@ -17,7 +18,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "{}",
         t(
-            "usage: solanum-restore [list | compare N | take [WORDS] | back N [--anyway] | delete N… | keep daily N weekly N monthly N | on | off] [--json] [--events]",
+            "usage: solanum-restore [list | compare N | take [WORDS] | back N [--anyway] | delete N… | keep daily N weekly N monthly N | on | off | home list | home files N [PATH]] [--json] [--events]",
             &[]
         )
     );
@@ -42,6 +43,9 @@ fn main() -> ExitCode {
             act::helper("keep", &args, events)
         }
         [on @ ("on" | "off")] => act::helper("switch", &[on], events),
+        ["home", "list"] => home::list(json),
+        ["home", "files", number] => home::files(number, "", json),
+        ["home", "files", number, path] => home::files(number, path, json),
         _ => return usage(),
     };
     match done {
