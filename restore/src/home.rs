@@ -1,5 +1,6 @@
 use std::ffi::OsStr;
 use std::fs;
+use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
@@ -107,10 +108,19 @@ pub fn files(number: &str, path: &str, json: bool) -> Done {
     }
     let folder = snapshot(number, &under).join(&relative);
     let entries = fs::read_dir(&folder).map_err(|error| {
-        t(
-            "Can't read %s in snapshot %d: %s",
-            &[&path, &number, &error],
-        )
+        let shut = fs::read_dir("/home/.snapshots")
+            .is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied);
+        match (shut, path.is_empty()) {
+            (true, _) => t("Only administrators can read /home's snapshots", &[]),
+            (false, true) => t(
+                "Can't read your home in snapshot %d: %s",
+                &[&number, &error],
+            ),
+            (false, false) => t(
+                "Can't read %s in snapshot %d: %s",
+                &[&path, &number, &error],
+            ),
+        }
     })?;
     let mut all: Vec<(String, &str, u64, String)> = entries
         .flatten()
