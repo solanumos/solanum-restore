@@ -8,6 +8,7 @@ use crate::kernel;
 use crate::layout::Layout;
 use crate::list::{ROOT, snapper};
 use crate::swap;
+use crate::top;
 
 const FOLDERS: usize = 8;
 
@@ -79,7 +80,20 @@ pub struct Comparison {
     pub number: u32,
     pub tally: Result<Tally, String>,
     pub kernel: Option<String>,
+    pub nested: Vec<String>,
     pub kept: String,
+}
+
+fn nested(layout: &Layout) -> Vec<String> {
+    let Ok(text) = top::btrfs(&["subvolume", "list", "-o", "/"]) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter_map(|line| line.split_once(" path ").map(|(_, path)| path))
+        .filter_map(|path| path.strip_prefix(layout.running.as_str()))
+        .filter(|path| path.starts_with('/'))
+        .map(str::to_string)
+        .collect()
 }
 
 pub fn kept(layout: &Layout) -> String {
@@ -110,13 +124,15 @@ pub fn with(number: u32, tally: Result<Tally, String>) -> Result<Comparison, Str
         number,
         tally,
         kernel,
+        nested: nested(&layout),
         kept: kept(&layout),
     })
 }
 
 impl Comparison {
     pub fn json(&self) -> Value {
-        let mut value = json!({"number": self.number, "kernel": self.kernel, "kept": self.kept});
+        let mut value = json!({"number": self.number, "kernel": self.kernel,
+            "nested": self.nested, "kept": self.kept});
         match &self.tally {
             Ok(tally) => {
                 let folders: Vec<Value> = tally
@@ -157,10 +173,17 @@ impl Comparison {
                     .collect(),
             }),
         };
+        let nested = value.get("nested").and_then(Value::as_array);
         Some(Comparison {
             number: count("number")?.try_into().ok()?,
             tally,
             kernel: text("kernel"),
+            nested: nested
+                .map(|names| {
+                    let names = names.iter().filter_map(Value::as_str);
+                    names.map(str::to_string).collect()
+                })
+                .unwrap_or_default(),
             kept: text("kept")?,
         })
     }
@@ -171,6 +194,12 @@ impl Comparison {
             Err(why) => vec![why.clone()],
         };
         lines.extend(self.kernel.clone());
+        if !self.nested.is_empty() {
+            lines.push(t(
+                "These folders are subvolumes, so they stay with the old system and are empty after going back: %s",
+                &[&self.nested.join(", ")],
+            ));
+        }
         lines.push(self.kept.clone());
         lines
     }
