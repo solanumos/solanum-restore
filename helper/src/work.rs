@@ -189,12 +189,11 @@ pub fn trim() {
         }
     }
     units.truncate(units.len().saturating_sub(NEWEST));
-    let mut stuck = 0;
     for unit in units {
         let Some(before) = used() else {
             return;
         };
-        if before < FULL || stuck >= 2 {
+        if before < FULL {
             return;
         }
         let numbers: Vec<String> = unit.iter().map(u32::to_string).collect();
@@ -210,7 +209,10 @@ pub fn trim() {
                 &[&numbers.join(", ")],
             ),
         );
-        let freed = used().is_some_and(|after| before - after >= 0.01);
-        stuck = if freed { 0 } else { stuck + 1 };
+        if !used().is_some_and(|after| before - after >= 0.01) {
+            let kept = "That freed no room, since other files fill the disk, so the other automatic restore points stay";
+            say(Kind::Note, &t(kept, &[]));
+            return;
+        }
     }
 }
