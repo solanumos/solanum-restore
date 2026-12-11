@@ -1,10 +1,11 @@
-use std::fs::{self, Permissions};
-use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use restore_points::layout::Layout;
 use restore_points::list::{self, HOME};
 use restore_points::top;
+use solanum_common::run::Limit;
 
 const SETTINGS: [&str; 11] = [
     "set-config",
@@ -61,15 +62,35 @@ fn leave_out(person: &Person, name: &str) {
         }
         folder = at.parent();
     }
-    match fs::symlink_metadata(&path) {
+    let mode = match fs::symlink_metadata(&path) {
         Ok(info) if top::subvolume(&path) || !info.is_dir() || info.uid() != person.uid => return,
-        Ok(_) if fs::remove_dir(&path).is_err() => return,
-        _ => {}
-    }
-    if top::btrfs(&["subvolume", "create", &path.to_string_lossy()]).is_ok() {
-        let _ = chown(&path, Some(person.uid), Some(person.gid));
-        let _ = fs::set_permissions(&path, Permissions::from_mode(0o700));
-    }
+        Ok(_) if fs::read_dir(&path).map_or(true, |mut entries| entries.next().is_some()) => return,
+        Ok(info) => info.mode() & 0o7777,
+        Err(_) => 0o700,
+    };
+    let (uid, gid, path, mode) = (
+        person.uid.to_string(),
+        person.gid.to_string(),
+        path.to_string_lossy(),
+        format!("{mode:o}"),
+    );
+    let script = "umask 077 && { [ ! -d \"$1\" ] || rmdir \"$1\"; } \
+        && btrfs subvolume create \"$1\" && chmod \"$2\" \"$1\"";
+    let args = [
+        "--reuid",
+        &uid,
+        "--regid",
+        &gid,
+        "--clear-groups",
+        "--",
+        "sh",
+        "-c",
+        script,
+        "sh",
+        &path,
+        &mode,
+    ];
+    let _ = Limit::secs(60).capture("setpriv", &args);
 }
 
 pub fn config(layout: &Layout) -> Result<(), String> {
