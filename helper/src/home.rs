@@ -5,7 +5,11 @@ use std::path::{Path, PathBuf};
 use restore_points::layout::Layout;
 use restore_points::list::{self, HOME};
 use restore_points::top;
+use solanum_common::events::Kind;
 use solanum_common::run::Limit;
+use solanum_common::words::t;
+
+use crate::work::say;
 
 const SETTINGS: [&str; 11] = [
     "set-config",
@@ -64,7 +68,11 @@ fn leave_out(person: &Person, name: &str) {
     }
     let mode = match fs::symlink_metadata(&path) {
         Ok(info) if top::subvolume(&path) || !info.is_dir() || info.uid() != person.uid => return,
-        Ok(_) if fs::read_dir(&path).map_or(true, |mut entries| entries.next().is_some()) => return,
+        Ok(_) if fs::read_dir(&path).map_or(true, |mut entries| entries.next().is_some()) => {
+            let words = "%s already holds files, so /home's snapshots keep it";
+            say(Kind::Note, &t(words, &[&path.display()]));
+            return;
+        }
         Ok(info) => info.mode() & 0o7777,
         Err(_) => 0o700,
     };
