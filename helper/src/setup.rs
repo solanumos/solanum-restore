@@ -9,6 +9,7 @@ use restore_points::swap;
 use restore_points::top;
 use solanum_common::events::Kind;
 use solanum_common::fs as files;
+use solanum_common::lock::{self, Busy};
 use solanum_common::privilege::Call;
 use solanum_common::run::Limit;
 use solanum_common::words::t;
@@ -278,8 +279,32 @@ pub fn switch(call: &Call) -> Done {
     Ok(())
 }
 
+fn ancestor(pid: u32) -> bool {
+    let mut at = std::process::id();
+    for _ in 0..64 {
+        if at == pid {
+            return true;
+        }
+        let Ok(stat) = fs::read_to_string(format!("/proc/{at}/stat")) else {
+            return false;
+        };
+        let parent = stat
+            .rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse().ok());
+        match parent {
+            Some(parent) if parent > 1 => at = parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
 pub fn setup(call: &Call) -> Done {
-    let _held = work::changing()?;
+    let _held = match lock::changing("solanum-restore") {
+        Ok(held) => Some(held),
+        Err(Busy::Held(holder)) if ancestor(holder.pid) => None,
+        Err(busy) => return Err(busy.to_string().into()),
+    };
     let layout = Layout::read()?;
     layout::starts()?;
     let running = work::running()?;

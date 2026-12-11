@@ -17,7 +17,10 @@ pub fn number(text: &str) -> Result<u32, String> {
 pub fn rows() -> Result<Vec<Row>, String> {
     Layout::read()?;
     if !list::configured(ROOT) {
-        return Err(t("Restore points aren't set up", &[]));
+        return Err(t(
+            "Restore points aren't set up. solanum-restore setup sets them up, or says why it can't.",
+            &[],
+        ));
     }
     let mut rows = list::rows(&list::points(ROOT)?);
     rows.reverse();

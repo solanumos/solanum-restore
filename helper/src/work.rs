@@ -24,7 +24,10 @@ pub fn say(kind: Kind, text: &str) {
 pub fn configured() -> Result<(), String> {
     match list::configured(ROOT) {
         true => Ok(()),
-        false => Err(t("Restore points aren't set up", &[])),
+        false => Err(t(
+            "Restore points aren't set up. solanum-restore setup sets them up, or says why it can't.",
+            &[],
+        )),
     }
 }
 
