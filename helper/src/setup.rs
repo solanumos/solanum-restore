@@ -256,7 +256,7 @@ fn timers(boot: bool) -> Result<(), String> {
 pub fn switch(call: &Call) -> Done {
     let _held = work::changing()?;
     work::recover()?;
-    work::configured()?;
+    work::ready()?;
     let on = call.args[0] == "on";
     let (create, apt) = match on {
         true => ("TIMELINE_CREATE=yes", "no"),
@@ -307,6 +307,9 @@ pub fn setup(call: &Call) -> Done {
     };
     let layout = Layout::read()?;
     layout::starts()?;
+    if let Some(number) = layout::restart_first() {
+        return Err(work::restart_first(number).into());
+    }
     let running = work::running()?;
     top::within(&layout.source, |top| {
         swap::recover(top, running)?;

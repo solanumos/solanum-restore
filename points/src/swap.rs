@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::fs as files;
+use solanum_common::run::Limit;
 use solanum_common::words::t;
 
 use crate::kernel;
@@ -82,6 +83,20 @@ fn forget(top: &Path) -> Result<(), String> {
     }
 }
 
+fn pause() {
+    if !Path::new("/run/systemd/system").exists() {
+        return;
+    }
+    let args = ["stop", "snapper-timeline.timer", "snapper-boot.timer"];
+    let stopped = Limit::secs(60).english().capture("systemctl", &args);
+    if !stopped.is_ok_and(|output| output.ok()) {
+        say(
+            Kind::Warn,
+            &t("Can't hold snapper's timers until the restart", &[]),
+        );
+    }
+}
+
 fn kernel_words(number: u32) -> Option<String> {
     let layout = Layout::read().ok()?;
     if !layout.boot_apart {
@@ -107,6 +122,7 @@ fn finish(top: &Path, journal: &Journal, running: u64) -> Result<(), String> {
         let written = fs::create_dir_all("/run/solanum")
             .and_then(|()| files::install(flag, text.as_bytes(), 0o644));
         written.map_err(|error| t("Can't write %s: %s", &[&FLAG, &error]))?;
+        pause();
     }
     forget(top)?;
     let _ = crate::old::write(top);

@@ -144,7 +144,7 @@ pub fn delete_old(call: &Call) -> Done {
 pub fn keep(call: &Call) -> Done {
     let _held = changing()?;
     recover()?;
-    configured()?;
+    ready()?;
     let [_, daily, _, weekly, _, monthly] = call.args.as_slice() else {
         return Err(t("keep takes daily N weekly N monthly N", &[]).into());
     };
