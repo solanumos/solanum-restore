@@ -1,0 +1,11 @@
+[Unit]
+Description=Say a restart is needed to use the restore point gone back to
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/solanum-restore notice
+
+[Install]
+WantedBy=solanum-session.target
