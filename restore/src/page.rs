@@ -15,11 +15,8 @@ use crate::act;
 use crate::show::{self, Done};
 
 fn follow(screen: &mut Screen, root: Root, title: &str) {
-    match root.run() {
-        Ok(events) => {
-            let _ = screen.follow(title, events);
-        }
-        Err(error) => screen.notice(&t("Can't start restore-helper: %s", &[&error])),
+    if let Err(error) = screen.follow_root(title, root) {
+        screen.notice(&t("Can't start restore-helper: %s", &[&error]));
     }
 }
 
