@@ -134,6 +134,7 @@ pub fn compared(
     if restore_points::root() {
         return compare::comparison(number);
     }
+    compare::exists(number)?;
     helped(number).or_else(|why| compare::with(number, Err(why)))
 }
 

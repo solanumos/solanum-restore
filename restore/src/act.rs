@@ -1,6 +1,7 @@
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
+use restore_points::compare;
 use solanum_common::events::{self, Answer, Ending, Event, Kind};
 use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED, Root};
 use solanum_common::words::t;
@@ -113,6 +114,7 @@ fn typed(lines: &[String], ask: &str, events: bool) -> String {
 
 pub fn back(text: &str, anyway: bool, events: bool) -> Done {
     let number = show::number(text)?;
+    compare::exists(number)?;
     let seen = show::comparison(number);
     let mut lines = match &seen {
         Ok(seen) => seen.lines(),

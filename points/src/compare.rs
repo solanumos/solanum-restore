@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::fs;
+use std::io;
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -114,10 +116,21 @@ pub fn comparison(number: u32) -> Result<Comparison, String> {
     with(number, compare(number))
 }
 
+pub fn exists(number: u32) -> Result<(), String> {
+    let gone = fs::symlink_metadata(swap::point(number))
+        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+    match gone && Path::new("/.snapshots").is_dir() {
+        true => Err(t("There's no restore point %d", &[&number])),
+        false => Ok(()),
+    }
+}
+
 pub fn with(number: u32, tally: Result<Tally, String>) -> Result<Comparison, String> {
     let layout = Layout::read()?;
-    let kernel = match layout.boot_apart {
-        true => kernel::check(Path::new("/boot"), &swap::point(number)).words(number),
+    exists(number)?;
+    let point = swap::point(number);
+    let kernel = match layout.boot_apart && point.exists() {
+        true => kernel::check(Path::new("/boot"), &point).words(number),
         false => None,
     };
     Ok(Comparison {
