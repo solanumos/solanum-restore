@@ -124,9 +124,8 @@ fn finish(top: &Path, journal: &Journal, running: u64) -> Result<(), String> {
         written.map_err(|error| t("Can't write %s: %s", &[&FLAG, &error]))?;
         pause();
     }
-    forget(top)?;
     let _ = crate::old::write(top);
-    Ok(())
+    forget(top)
 }
 
 pub fn recover(top: &Path, running: u64) -> Result<Recovered, String> {
