@@ -216,6 +216,11 @@ fn root_config() -> Result<Option<String>, String> {
     Ok(Some(String::from("yes")))
 }
 
+fn off() -> bool {
+    let path = Path::new("/etc/snapper/configs").join(ROOT);
+    fs::read_to_string(path).is_ok_and(|text| value(&text, "TIMELINE_CREATE") == Some("no"))
+}
+
 fn systemctl(args: &[&str]) -> Result<(), String> {
     let output = Limit::secs(120)
         .english()
@@ -340,7 +345,7 @@ pub fn setup(call: &Call) -> Done {
     if crate::home::config(&layout)? {
         share(Path::new("/home/.snapshots"))?;
     }
-    if list::points(ROOT)?.is_empty() {
+    if list::points(ROOT)?.is_empty() && !off() {
         let words = match call.args.first() {
             Some(words) => words.clone(),
             None => t("First restore point", &[]),
