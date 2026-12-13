@@ -1,6 +1,8 @@
-use std::io::{self, Read};
-use std::os::fd::OwnedFd;
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
 use std::thread::{self, JoinHandle};
 
@@ -32,6 +34,11 @@ fn asked(screen: &mut Screen, number: u32) -> Result<Comparison, String> {
     let failed = |error: io::Error| t("Can't start restore-helper: %s", &[&error]);
     let (said, out) = UnixStream::pair().map_err(failed)?;
     let (errors, err) = UnixStream::pair().map_err(failed)?;
+    let terminal = File::from(io::stdout().as_fd().try_clone_to_owned().map_err(failed)?);
+    let busy = format!(
+        "\n{}\n\n",
+        t("Comparing restore point %d with today", &[&number])
+    );
     let mut command = Command::new(PKEXEC);
     command
         .arg(privilege::root("restore").path())
@@ -39,6 +46,12 @@ fn asked(screen: &mut Screen, number: u32) -> Result<Comparison, String> {
         .stdin(Stdio::null())
         .stdout(OwnedFd::from(out))
         .stderr(OwnedFd::from(err));
+    unsafe {
+        command.pre_exec(move || {
+            let _ = (&terminal).write_all(busy.as_bytes());
+            Ok(())
+        });
+    }
     let (said, errors) = (caught(said), caught(errors));
     let ran = screen.hand(&mut command);
     drop(command);
