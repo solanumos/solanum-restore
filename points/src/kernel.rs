@@ -84,7 +84,7 @@ impl Kernels {
         match self {
             Kernels::Fine => None,
             Kernels::Older(kernel) => Some(t(
-                "Restore point %d lacks the newest kernel's modules. When you restart, choose Linux %s in the boot menu's advanced options.",
+                "Restore point %d lacks the newest kernel's modules. At every start until the next update, choose Linux %s in the boot menu's advanced options.",
                 &[&number, kernel],
             )),
             Kernels::Missing => Some(t(
