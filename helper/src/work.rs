@@ -1,0 +1,218 @@
+use std::error::Error;
+use std::path::Path;
+
+use restore_points::compare;
+use restore_points::layout::{self, Layout};
+use restore_points::list::{self, Point, ROOT};
+use restore_points::old;
+use restore_points::swap;
+use restore_points::top;
+use solanum_common::events::{self, Event, Kind};
+use solanum_common::lock::{self, Held};
+use solanum_common::privilege::Call;
+use solanum_common::words::t;
+
+pub type Done = Result<(), Box<dyn Error>>;
+
+pub fn changing() -> Result<Held, String> {
+    lock::changing("solanum-restore").map_err(|busy| busy.to_string())
+}
+
+pub fn say(kind: Kind, text: &str) {
+    events::send(&Event::new(kind, text));
+}
+
+pub fn configured() -> Result<(), String> {
+    match list::configured(ROOT) {
+        true => Ok(()),
+        false => Err(t(
+            "Restore points aren't set up. solanum-restore setup sets them up, or says why it can't.",
+            &[],
+        )),
+    }
+}
+
+pub fn running() -> Result<u64, String> {
+    top::id(Path::new("/")).map_err(|error| t("Can't tell which subvolume / is: %s", &[&error]))
+}
+
+pub fn recover() -> Result<(), String> {
+    let layout = Layout::read()?;
+    let running = running()?;
+    top::within(&layout.source, |top| swap::recover(top, running).map(drop))
+}
+
+pub fn restart_first(number: Option<u32>) -> String {
+    match number {
+        Some(number) => t(
+            "You went back to restore point %d. Restart first to use it.",
+            &[&number],
+        ),
+        None => t(
+            "You went back to a restore point. Restart first to use it.",
+            &[],
+        ),
+    }
+}
+
+pub fn ready() -> Result<(), String> {
+    configured()?;
+    match layout::restart_first() {
+        Some(number) => Err(restart_first(number)),
+        None => Ok(()),
+    }
+}
+
+pub fn take(call: &Call) -> Done {
+    let _held = changing()?;
+    recover()?;
+    ready()?;
+    trim();
+    let words = match call.args.first() {
+        Some(words) => words.clone(),
+        None => t("Taken by hand", &[]),
+    };
+    let number = list::snapper(ROOT, &["create", "--description", &words, "--print-number"])?;
+    say(Kind::Ok, &t("Took restore point %s", &[&number.trim()]));
+    Ok(())
+}
+
+pub fn compare(call: &Call) -> Done {
+    let number = restore_points::number(&call.args[0])
+        .ok_or_else(|| t("That isn't a restore point's number", &[]))?;
+    let seen = compare::comparison(number)?;
+    say(Kind::Text, &seen.json().to_string());
+    Ok(())
+}
+
+pub fn delete(call: &Call) -> Done {
+    let _held = changing()?;
+    recover()?;
+    configured()?;
+    let asked: Vec<u32> = call
+        .args
+        .iter()
+        .filter_map(|arg| restore_points::number(arg))
+        .collect();
+    let numbers: Vec<String> = list::pairs(&list::points(ROOT)?, &asked)
+        .iter()
+        .map(u32::to_string)
+        .collect();
+    let mut args = vec!["delete", "--sync"];
+    args.extend(numbers.iter().map(String::as_str));
+    list::snapper(ROOT, &args)?;
+    say(
+        Kind::Ok,
+        &t("Deleted restore point %s", &[&numbers.join(", ")]),
+    );
+    Ok(())
+}
+
+pub fn delete_old(call: &Call) -> Done {
+    let name = call.args[0].clone();
+    let _held = changing()?;
+    recover()?;
+    ready()?;
+    let layout = Layout::read()?;
+    let running = running()?;
+    top::within(&layout.source, |top| {
+        let path = top.join(&name);
+        if old::date(&name).is_none() || !top::subvolume(&path) {
+            let _ = old::write(top);
+            return Err(t("There's no old system %s", &[&name]));
+        }
+        let id = top::id(&path)
+            .map_err(|error| t("Can't tell which subvolume %s is: %s", &[&name, &error]))?;
+        if id == running || top::default_id(top)? == id {
+            return Err(t("%s is the system that starts, so it stays", &[&name]));
+        }
+        let nested = top::nested(top, &name);
+        if !nested.is_empty() {
+            let names = nested.join(", ");
+            return Err(t(
+                "%s holds other subvolumes, so it stays: %s",
+                &[&name, &names],
+            ));
+        }
+        top::btrfs(&["subvolume", "delete", &path.to_string_lossy()])?;
+        old::write(top)
+    })?;
+    say(Kind::Ok, &t("Deleted %s", &[&name]));
+    Ok(())
+}
+
+pub fn keep(call: &Call) -> Done {
+    let _held = changing()?;
+    recover()?;
+    ready()?;
+    let [_, daily, _, weekly, _, monthly] = call.args.as_slice() else {
+        return Err(t("keep takes daily N weekly N monthly N", &[]).into());
+    };
+    let set = [("DAILY", daily), ("WEEKLY", weekly), ("MONTHLY", monthly)]
+        .map(|(name, count)| format!("TIMELINE_LIMIT_{name}={count}"));
+    list::snapper(ROOT, &["set-config", &set[0], &set[1], &set[2]])?;
+    say(
+        Kind::Ok,
+        &t(
+            "Keeping %s daily, %s weekly and %s monthly automatic restore points",
+            &[daily, weekly, monthly],
+        ),
+    );
+    Ok(())
+}
+
+const FULL: f64 = 0.85;
+const NEWEST: usize = 3;
+
+fn used() -> Option<f64> {
+    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+    let root = c"/";
+    if unsafe { libc::statvfs(root.as_ptr(), &mut stat) } != 0 || stat.f_blocks == 0 {
+        return None;
+    }
+    Some(1.0 - stat.f_bavail as f64 / stat.f_blocks as f64)
+}
+
+pub fn trim() {
+    let Ok(points) = list::points(ROOT) else {
+        return;
+    };
+    let spare: Vec<&Point> = points
+        .iter()
+        .filter(|point| point.cleanup == "timeline" || point.cleanup == "number")
+        .collect();
+    let mut units: Vec<Vec<u32>> = Vec::new();
+    for point in &spare {
+        let unit = list::pairs(&points, &[point.number]);
+        if !units.iter().any(|seen| seen.contains(&point.number)) {
+            units.push(unit);
+        }
+    }
+    units.truncate(units.len().saturating_sub(NEWEST));
+    for unit in units {
+        let Some(before) = used() else {
+            return;
+        };
+        if before < FULL {
+            return;
+        }
+        let numbers: Vec<String> = unit.iter().map(u32::to_string).collect();
+        let mut args = vec!["delete", "--sync"];
+        args.extend(numbers.iter().map(String::as_str));
+        if list::snapper(ROOT, &args).is_err() {
+            return;
+        }
+        say(
+            Kind::Note,
+            &t(
+                "Deleted automatic restore point %s to free space",
+                &[&numbers.join(", ")],
+            ),
+        );
+        if !used().is_some_and(|after| before - after >= 0.01) {
+            let kept = "That freed no room, since other files fill the disk, so the other automatic restore points stay";
+            say(Kind::Note, &t(kept, &[]));
+            return;
+        }
+    }
+}

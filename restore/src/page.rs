@@ -1,0 +1,180 @@
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, ExitCode, Stdio};
+use std::thread::{self, JoinHandle};
+
+use restore_points::compare::Comparison;
+use restore_points::old;
+use solanum_common::events::Event;
+use solanum_common::privilege::{self, PKEXEC, Root};
+use solanum_common::tui::{self, Page, Row, Screen};
+use solanum_common::words::t;
+
+use crate::act;
+use crate::show::{self, Done};
+
+fn follow(screen: &mut Screen, root: Root, title: &str) {
+    if let Err(error) = screen.follow_root(title, root) {
+        screen.notice(&t("Can't start restore-helper: %s", &[&error]));
+    }
+}
+
+fn caught(mut stream: UnixStream) -> JoinHandle<String> {
+    thread::spawn(move || {
+        let mut said = Vec::new();
+        let _ = stream.read_to_end(&mut said);
+        String::from_utf8_lossy(&said).into_owned()
+    })
+}
+
+fn asked(screen: &mut Screen, number: u32) -> Result<Comparison, String> {
+    let failed = |error: io::Error| t("Can't start restore-helper: %s", &[&error]);
+    let (said, out) = UnixStream::pair().map_err(failed)?;
+    let (errors, err) = UnixStream::pair().map_err(failed)?;
+    let terminal = File::from(io::stdout().as_fd().try_clone_to_owned().map_err(failed)?);
+    let busy = format!(
+        "\n{}\n\n",
+        t("Comparing restore point %d with today", &[&number])
+    );
+    let mut command = Command::new(PKEXEC);
+    command
+        .arg(privilege::root("restore").path())
+        .args(["back", "compare", &number.to_string()])
+        .stdin(Stdio::null())
+        .stdout(OwnedFd::from(out))
+        .stderr(OwnedFd::from(err));
+    unsafe {
+        command.pre_exec(move || {
+            let _ = (&terminal).write_all(busy.as_bytes());
+            Ok(())
+        });
+    }
+    let (said, errors) = (caught(said), caught(errors));
+    let ran = screen.hand(&mut command);
+    drop(command);
+    let said = said.join().unwrap_or_default();
+    let errors = errors.join().unwrap_or_default();
+    let code = ran.map_err(failed)?.code();
+    show::understood(said.lines().filter_map(Event::parse), code, &errors)
+}
+
+fn take(screen: &mut Screen) {
+    let Ok(Some(words)) = screen.input(&t("Words for the new restore point", &[]), "") else {
+        return;
+    };
+    let words = words.trim();
+    if let Err(why) = act::fits(words) {
+        screen.notice(&why);
+        return;
+    }
+    let args: &[&str] = if words.is_empty() { &[] } else { &[words] };
+    let root = privilege::root("restore").verb("take", args);
+    follow(screen, root, &t("Taking a restore point", &[]));
+}
+
+fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
+    if let Some(risk) = risk {
+        let title = t("Restore point %d", &[&number]);
+        let crucial = t(
+            "This is crucial: %s Going back anyway means you accept that risk.",
+            &[&risk],
+        );
+        let yes = t("Go back to it anyway", &[]);
+        if !screen.confirm(&title, &[&crucial], &yes).unwrap_or(false) {
+            screen.notice(&t("Nothing changed", &[]));
+            return;
+        }
+    }
+    let ask = match risk {
+        Some(_) => t(
+            "To go back to restore point %d anyway, type %d",
+            &[&number, &number],
+        ),
+        None => t(
+            "To go back to restore point %d, type %d",
+            &[&number, &number],
+        ),
+    };
+    let typed = screen.input(&ask, "");
+    if !matches!(typed, Ok(Some(text)) if text.trim() == number.to_string()) {
+        screen.notice(&t("Nothing changed", &[]));
+        return;
+    }
+    let verb = if risk.is_some() { "anyway" } else { "to" };
+    let title = t("Going back to restore point %d", &[&number]);
+    let root = privilege::root("restore").action("back");
+    follow(screen, root.verb(verb, &[&number.to_string()]), &title);
+}
+
+fn open(screen: &mut Screen, number: u32) {
+    let (lines, kernel) = match show::compared(number, |number| asked(screen, number)) {
+        Ok(seen) => (seen.lines(), seen.kernel),
+        Err(why) => (vec![why], None),
+    };
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let (back, delete) = (t("Go back to it", &[]), t("Delete it", &[]));
+    let title = t("Restore point %d", &[&number]);
+    let Ok(Some(picked)) = screen.choose(&title, &lines, &[&back, &delete]) else {
+        return;
+    };
+    if picked == back {
+        go(screen, number, kernel.as_deref());
+    } else if picked == delete && screen.confirm(&title, &lines, &delete).unwrap_or(false) {
+        let title = t("Deleting restore point %d", &[&number]);
+        let root = privilege::root("restore").verb("delete", &[&number.to_string()]);
+        follow(screen, root, &title);
+    }
+}
+
+fn forget(screen: &mut Screen, name: &str) {
+    let title = t("The system before you went back", &[]);
+    let line = t(
+        "%s holds the system as it was before you went back. Deleting it frees its room, and can't be undone.",
+        &[&name],
+    );
+    let delete = t("Delete it", &[]);
+    if screen.confirm(&title, &[&line], &delete).unwrap_or(false) {
+        let root = privilege::root("restore").verb("delete-old", &[name]);
+        follow(screen, root, &t("Deleting %s", &[&name]));
+    }
+}
+
+fn rows() -> Vec<Row> {
+    let mut rows = Vec::new();
+    let heading = t("Restore points", &[]);
+    if let Some(words) = show::restart() {
+        rows.push(Row::note(&t("Restart", &[]), &words));
+    }
+    match show::rows() {
+        Err(why) => rows.push(Row::note(&heading, &why)),
+        Ok(points) if points.is_empty() => rows.push(Row::note(
+            &heading,
+            &t("There are no restore points yet", &[]),
+        )),
+        Ok(points) => {
+            for point in points {
+                let number = point.number;
+                let row = Row::button(&point.line(), &t("Open", &[]));
+                rows.push(row.on_change(move |_, screen| open(screen, number)));
+            }
+        }
+    }
+    for old in old::read().into_iter().rev() {
+        let row = Row::button(&show::old_line(&old), &t("Open", &[]));
+        rows.push(row.on_change(move |_, screen| forget(screen, &old.name)));
+    }
+    rows
+}
+
+pub fn run() -> Done {
+    let page = Page::new(&t("Restore points", &[])).fill(rows).key(
+        't',
+        &t("take a restore point", &[]),
+        take,
+    );
+    tui::run(page).map_err(|error| t("The screen didn't work: %s", &[&error]))?;
+    Ok(ExitCode::SUCCESS)
+}

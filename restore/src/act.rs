@@ -1,0 +1,158 @@
+use std::io::{self, BufRead, Write};
+use std::process::ExitCode;
+
+use restore_points::compare;
+use solanum_common::events::{self, Answer, Ending, Event, Kind};
+use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED, Root};
+use solanum_common::words::t;
+
+use crate::show::{self, Done};
+
+fn code(ending: &Ending) -> ExitCode {
+    match ending.code {
+        Some(0) if ending.ok() => ExitCode::SUCCESS,
+        Some(code @ 1..=255) => ExitCode::from(code as u8),
+        _ => ExitCode::FAILURE,
+    }
+}
+
+fn print(event: &Event) {
+    match event.kind {
+        Kind::Fail | Kind::Warn => eprintln!("{}", event.text),
+        Kind::Progress | Kind::Log => {}
+        _ => println!("{}", event.text),
+    }
+}
+
+pub fn helper(verb: &str, args: &[&str], events: bool) -> Done {
+    run(privilege::root("restore").verb(verb, args), events)
+}
+
+fn run(root: Root, events: bool) -> Done {
+    let started = root
+        .run()
+        .map_err(|error| t("Can't start restore-helper: %s", &[&error]))?;
+    if events {
+        return Ok(match events::relay(started) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(ending) => code(&ending),
+        });
+    }
+    let mut started = started;
+    for event in started.by_ref() {
+        print(&event);
+    }
+    let ending = started.end();
+    if !ending.ok() {
+        match ending.code {
+            Some(DISMISSED | NOT_ALLOWED) => {
+                eprintln!(
+                    "{}",
+                    t("No administrator allowed it, so nothing changed", &[])
+                )
+            }
+            _ if !ending.errors.trim().is_empty() => eprintln!("{}", ending.errors.trim()),
+            _ => {}
+        }
+    }
+    Ok(code(&ending))
+}
+
+pub fn fits(words: &str) -> Result<(), String> {
+    let marks = |letter: char| matches!(letter, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    if words.chars().count() > 80 {
+        return Err(t("Words for a restore point take at most 80 letters", &[]));
+    }
+    if words.starts_with('-') {
+        return Err(t("Words for a restore point can't start with -", &[]));
+    }
+    if words
+        .chars()
+        .any(|letter| letter.is_control() || marks(letter))
+    {
+        return Err(t(
+            "Words for a restore point can't hold control characters or direction marks",
+            &[],
+        ));
+    }
+    Ok(())
+}
+
+pub fn take(words: &[&str], events: bool) -> Done {
+    let words = words.join(" ");
+    let words = words.trim();
+    if words.is_empty() {
+        return helper("take", &[], events);
+    }
+    fits(words)?;
+    helper("take", &[words], events)
+}
+
+fn tell(lines: &[String], events: bool) {
+    for line in lines {
+        match events {
+            true => events::send(&Event::new(Kind::Text, line)),
+            false => println!("{line}"),
+        }
+    }
+}
+
+fn typed(lines: &[String], ask: &str, events: bool) -> String {
+    tell(lines, events);
+    if events {
+        return match events::ask(&Event::new(Kind::Input, ask)) {
+            Answer::Given(text) => text,
+            Answer::Stopped => String::new(),
+        };
+    }
+    print!("{ask} ");
+    let _ = io::stdout().flush();
+    let mut line = String::new();
+    let _ = io::stdin().lock().read_line(&mut line);
+    line
+}
+
+pub fn back(text: &str, anyway: bool, events: bool) -> Done {
+    let number = show::number(text)?;
+    compare::exists(number)?;
+    let seen = show::comparison(number);
+    let mut lines = match &seen {
+        Ok(seen) => seen.lines(),
+        Err(why) => vec![why.clone()],
+    };
+    let risk = seen.as_ref().ok().and_then(|seen| seen.kernel.as_deref());
+    if risk.is_some() && !anyway {
+        tell(&lines, events);
+        return Err(t(
+            "Restore point %d may not start as it is, so going back to it needs solanum-restore back %d --anyway. Nothing changed.",
+            &[&number, &number],
+        ));
+    }
+    if anyway {
+        lines.push(match risk {
+            Some(risk) => t(
+                "This is crucial: %s Going back anyway means you accept that risk.",
+                &[&risk],
+            ),
+            None => t(
+                "This is crucial. Going back anyway means you accept the risks.",
+                &[],
+            ),
+        });
+    }
+    let ask = t(
+        "To go back to restore point %d, type %d and press Enter. Anything else leaves the system as it is.",
+        &[&number, &number],
+    );
+    if typed(&lines, &ask, events).trim() != number.to_string() {
+        let kept = t("Nothing changed", &[]);
+        match events {
+            true => events::send(&Event::new(Kind::Skip, &kept)),
+            false => println!("{kept}"),
+        }
+        return Ok(ExitCode::FAILURE);
+    }
+    let verb = if anyway { "anyway" } else { "to" };
+    let root = privilege::root("restore").action("back");
+    run(root.verb(verb, &[&number.to_string()]), events)
+}

@@ -1,0 +1,219 @@
+use std::collections::HashMap;
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use serde_json::{Value, json};
+use solanum_common::words::t;
+
+use crate::kernel;
+use crate::layout::Layout;
+use crate::list::{ROOT, snapper};
+use crate::swap;
+use crate::top;
+
+const FOLDERS: usize = 8;
+
+#[derive(Clone, Debug, Default)]
+pub struct Tally {
+    pub added: u64,
+    pub removed: u64,
+    pub changed: u64,
+    pub folders: Vec<(String, u64)>,
+}
+
+fn folder(path: &str) -> String {
+    let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    let keep = if parts.len() > 2 { 2 } else { 1 };
+    let name: String = parts[..keep.min(parts.len())]
+        .join("/")
+        .chars()
+        .filter(|letter| !letter.is_control())
+        .collect();
+    format!("/{name}")
+}
+
+pub fn tally(text: &str) -> Tally {
+    let mut tally = Tally::default();
+    let mut folders: HashMap<String, u64> = HashMap::new();
+    for line in text.lines() {
+        let Some((flags, path)) = line.split_once(' ') else {
+            continue;
+        };
+        if flags.len() < 2 || !path.starts_with('/') {
+            continue;
+        }
+        match flags.as_bytes()[0] {
+            b'+' => tally.added += 1,
+            b'-' => tally.removed += 1,
+            _ => tally.changed += 1,
+        }
+        *folders.entry(folder(path)).or_default() += 1;
+    }
+    let mut folders: Vec<(String, u64)> = folders.into_iter().collect();
+    folders.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    folders.truncate(FOLDERS);
+    tally.folders = folders;
+    tally
+}
+
+pub fn compare(number: u32) -> Result<Tally, String> {
+    let range = format!("{number}..0");
+    Ok(tally(&snapper(ROOT, &["status", &range])?))
+}
+
+impl Tally {
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = vec![t(
+            "Since then: %d added, %d removed, %d changed",
+            &[&self.added, &self.removed, &self.changed],
+        )];
+        if !self.folders.is_empty() {
+            lines.push(t("Most of it is in:", &[]));
+            for (folder, count) in &self.folders {
+                lines.push(format!("  {folder}  {count}"));
+            }
+        }
+        lines
+    }
+}
+
+pub struct Comparison {
+    pub number: u32,
+    pub tally: Result<Tally, String>,
+    pub kernel: Option<String>,
+    pub nested: Vec<String>,
+    pub kept: String,
+}
+
+fn nested(layout: &Layout) -> Vec<String> {
+    let Ok(text) = top::btrfs(&["subvolume", "list", "-o", "/"]) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter_map(|line| line.split_once(" path ").map(|(_, path)| path))
+        .filter_map(|path| path.strip_prefix(layout.running.as_str()))
+        .filter(|path| path.starts_with('/'))
+        .map(str::to_string)
+        .collect()
+}
+
+pub fn kept(layout: &Layout) -> String {
+    let mut words = match layout.home_apart {
+        true => t("Going back keeps your files in /home as they are.", &[]),
+        false => t("Going back also takes /home back to that point.", &[]),
+    };
+    if layout.logs_apart {
+        words = format!(
+            "{words} {}",
+            t("The logs in /var/log stay as they are.", &[])
+        );
+    }
+    words
+}
+
+pub fn comparison(number: u32) -> Result<Comparison, String> {
+    with(number, compare(number))
+}
+
+pub fn exists(number: u32) -> Result<(), String> {
+    let gone = fs::symlink_metadata(swap::point(number))
+        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+    match gone && Path::new("/.snapshots").is_dir() {
+        true => Err(t("There's no restore point %d", &[&number])),
+        false => Ok(()),
+    }
+}
+
+pub fn with(number: u32, tally: Result<Tally, String>) -> Result<Comparison, String> {
+    let layout = Layout::read()?;
+    exists(number)?;
+    let point = swap::point(number);
+    let kernel = match layout.boot_apart && point.exists() {
+        true => kernel::check(Path::new("/boot"), &point).words(number),
+        false => None,
+    };
+    Ok(Comparison {
+        number,
+        tally,
+        kernel,
+        nested: nested(&layout),
+        kept: kept(&layout),
+    })
+}
+
+impl Comparison {
+    pub fn json(&self) -> Value {
+        let mut value = json!({"number": self.number, "kernel": self.kernel,
+            "nested": self.nested, "kept": self.kept});
+        match &self.tally {
+            Ok(tally) => {
+                let folders: Vec<Value> = tally
+                    .folders
+                    .iter()
+                    .map(|(folder, count)| json!({"folder": folder, "count": count}))
+                    .collect();
+                value["added"] = json!(tally.added);
+                value["removed"] = json!(tally.removed);
+                value["changed"] = json!(tally.changed);
+                value["folders"] = json!(folders);
+            }
+            Err(why) => value["error"] = json!(why),
+        }
+        value
+    }
+
+    pub fn parse(value: &Value) -> Option<Comparison> {
+        let text = |key: &str| value.get(key)?.as_str().map(str::to_string);
+        let count = |key: &str| value.get(key)?.as_u64();
+        let folder = |item: &Value| {
+            Some((
+                item.get("folder")?.as_str()?.to_string(),
+                item.get("count")?.as_u64()?,
+            ))
+        };
+        let tally = match text("error") {
+            Some(why) => Err(why),
+            None => Ok(Tally {
+                added: count("added")?,
+                removed: count("removed")?,
+                changed: count("changed")?,
+                folders: value
+                    .get("folders")?
+                    .as_array()?
+                    .iter()
+                    .filter_map(folder)
+                    .collect(),
+            }),
+        };
+        let nested = value.get("nested").and_then(Value::as_array);
+        Some(Comparison {
+            number: count("number")?.try_into().ok()?,
+            tally,
+            kernel: text("kernel"),
+            nested: nested
+                .map(|names| {
+                    let names = names.iter().filter_map(Value::as_str);
+                    names.map(str::to_string).collect()
+                })
+                .unwrap_or_default(),
+            kept: text("kept")?,
+        })
+    }
+
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = match &self.tally {
+            Ok(tally) => tally.lines(),
+            Err(why) => vec![why.clone()],
+        };
+        lines.extend(self.kernel.clone());
+        if !self.nested.is_empty() {
+            lines.push(t(
+                "These folders are subvolumes, so they stay with the old system and are empty after going back: %s",
+                &[&self.nested.join(", ")],
+            ));
+        }
+        lines.push(self.kept.clone());
+        lines
+    }
+}

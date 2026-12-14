@@ -1,0 +1,87 @@
+use std::path::Path;
+
+use restore_points::kernel;
+use restore_points::layout::{self, Layout};
+use restore_points::swap::{self, Recovered};
+use restore_points::top;
+use solanum_common::bus::Bus;
+use solanum_common::bus::logind::{Hold, Inhibitor, Logind};
+use solanum_common::events::Kind;
+use solanum_common::privilege::Call;
+use solanum_common::words::t;
+
+use crate::work::{self, Done, say};
+
+fn awake() -> Option<Inhibitor> {
+    let bus = Bus::system().ok()?;
+    let why = t("Going back to a restore point", &[]);
+    let holds = [Hold::Sleep, Hold::Shutdown];
+    Logind::new(&bus)
+        .inhibit(&holds, "solanum-restore", &why)
+        .ok()
+}
+
+pub fn back(call: &Call, anyway: bool) -> Done {
+    let number = restore_points::number(&call.args[0])
+        .ok_or_else(|| t("That isn't a restore point's number", &[]))?;
+    let _held = work::changing()?;
+    work::configured()?;
+    let layout = Layout::read()?;
+    layout::starts()?;
+    let point = swap::point(number);
+    if !top::subvolume(&point) {
+        return Err(t("There's no restore point %d", &[&number]).into());
+    }
+    if layout.boot_apart {
+        let kernels = kernel::check(Path::new("/boot"), &point);
+        if let Some(words) = kernels.words(number) {
+            if !anyway {
+                let refused = t(
+                    "Going back anyway goes back to it. Nothing was changed.",
+                    &[],
+                );
+                return Err(format!("{words} {refused}").into());
+            }
+            say(Kind::Warn, &words);
+        }
+    }
+    let running = work::running()?;
+    let _awake = awake();
+    let kept = top::within(&layout.source, |top| {
+        if let Recovered::Finished(done) = swap::recover(top, running)? {
+            return match done == number {
+                true => Ok(None),
+                false => Err(work::restart_first(Some(done))),
+            };
+        }
+        let root = top.join(layout::NAME);
+        if !top::subvolume(&root) || top::id(&root).ok() != Some(running) {
+            return Err(match layout::restart_first() {
+                Some(number) => work::restart_first(number),
+                None => t(
+                    "The system isn't running from @, so nothing was changed",
+                    &[],
+                ),
+            });
+        }
+        let nested = top::nested(top, layout::NAME);
+        if !nested.is_empty() {
+            let names = nested.join(", ");
+            say(
+                Kind::Warn,
+                &t("These stay with the old system: %s", &[&names]),
+            );
+        }
+        swap::go(top, number, running).map(Some)
+    })?;
+    let mut words = t("Restart now to use restore point %d.", &[&number]);
+    if let Some(note) = layout::kernel_note() {
+        words = format!("{words} {note}");
+    }
+    if let Some(kept) = kept {
+        let stays = t("The old system stays as %s until you delete it.", &[&kept]);
+        words = format!("{words} {stays}");
+    }
+    say(Kind::Ok, &words);
+    Ok(())
+}
