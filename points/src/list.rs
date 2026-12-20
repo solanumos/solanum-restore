@@ -79,6 +79,13 @@ pub fn configured(config: &str) -> bool {
     Path::new("/etc/snapper/configs").join(config).exists()
 }
 
+pub fn value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines()
+        .filter_map(|line| line.trim().strip_prefix(key)?.strip_prefix('='))
+        .last()
+        .map(|value| value.trim().trim_matches('"'))
+}
+
 pub fn folder(config: &str) -> PathBuf {
     match config {
         HOME => PathBuf::from("/home/.snapshots"),

@@ -4,7 +4,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, chown};
 use std::path::Path;
 
 use restore_points::layout::{self, Layout};
-use restore_points::list::{self, HOME, ROOT};
+use restore_points::list::{self, HOME, ROOT, value};
 use restore_points::swap;
 use restore_points::top;
 use solanum_common::events::Kind;
@@ -40,6 +40,7 @@ const ROOT_SETTINGS: [(&str, &str); 13] = [
     ("NUMBER_LIMIT_IMPORTANT", "5"),
     ("EMPTY_PRE_POST_CLEANUP", "yes"),
 ];
+const SHOWN: u32 = 0o644;
 const CHANGEABLE: [&str; 4] = [
     "TIMELINE_CREATE",
     "TIMELINE_LIMIT_DAILY",
@@ -155,13 +156,6 @@ fn snapshots(layout: &Layout) -> Result<(), String> {
         .map_err(failed("/.snapshots"))
 }
 
-fn value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    text.lines()
-        .filter_map(|line| line.trim().strip_prefix(key)?.strip_prefix('='))
-        .last()
-        .map(|value| value.trim().trim_matches('"'))
-}
-
 fn settled(template: &str, settings: &[(&str, &str)]) -> String {
     let mut text = String::new();
     let mut done = Vec::new();
@@ -197,7 +191,7 @@ pub fn write(config: &str, settings: &[(&str, &str)]) -> Result<(), String> {
         .map_err(|error| t("Can't read %s: %s", &[&TEMPLATE, &error]))?;
     let path = Path::new("/etc/snapper/configs").join(config);
     fs::create_dir_all("/etc/snapper/configs")
-        .and_then(|()| files::install(&path, settled(&template, settings).as_bytes(), 0o640))
+        .and_then(|()| files::install(&path, settled(&template, settings).as_bytes(), SHOWN))
         .map_err(failed("/etc/snapper/configs"))?;
     register(config)
 }
@@ -210,6 +204,10 @@ fn root_config() -> Result<Option<String>, String> {
             .iter()
             .filter(|(name, _)| !CHANGEABLE.contains(name))
             .all(|(name, wanted)| value(&text, name) == Some(wanted));
+        if ours {
+            fs::set_permissions(&path, fs::Permissions::from_mode(SHOWN))
+                .map_err(failed(&path.display().to_string()))?;
+        }
         return Ok(ours.then(|| value(&text, "TIMELINE_CREATE").unwrap_or("yes").to_string()));
     }
     write(ROOT, &ROOT_SETTINGS)?;
