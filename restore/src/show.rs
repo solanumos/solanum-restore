@@ -61,6 +61,25 @@ pub fn kept(json: bool) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
+pub fn waiting(json: bool) -> Done {
+    let unset = Layout::read().is_ok() && !list::configured(ROOT);
+    let found = match restart() {
+        Some(words) => Some(("restart", words)),
+        None if unset => Some(("setup", t("Restore points aren't set up yet", &[]))),
+        None => None,
+    };
+    if json {
+        let all: Vec<_> = found
+            .iter()
+            .map(|(id, label)| json!({"id": id, "label": label}))
+            .collect();
+        println!("{}", json!(all));
+    } else if let Some((_, words)) = found {
+        println!("{words}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 pub fn restart() -> Option<String> {
     Some(match layout::restart_first()? {
         Some(number) => {
@@ -91,12 +110,16 @@ pub fn list(json: bool) -> Done {
             .iter()
             .map(|row| {
                 json!({"number": row.number, "after": row.after, "date": row.date,
-                    "kind": row.why.word(), "label": row.label(), "packages": row.packages})
+                    "when": label::short(&row.date), "kind": row.why.word(),
+                    "label": row.label(), "packages": row.packages})
             })
             .collect();
         let olds: Vec<_> = olds
             .iter()
-            .map(|old| json!({"name": old.name, "date": old.date, "label": before}))
+            .map(|old| {
+                json!({"name": old.name, "date": old.date,
+                    "when": label::short(&old.date), "label": before})
+            })
             .collect();
         let restarts = restart.is_some();
         println!(
