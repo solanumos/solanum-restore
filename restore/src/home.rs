@@ -58,7 +58,9 @@ fn inside(home: &Path, text: &str) -> Result<PathBuf, String> {
         return Ok(PathBuf::new());
     }
     let mut path = PathBuf::from(text);
-    if path.is_relative() {
+    if let Ok(rest) = path.strip_prefix("~") {
+        path = home.join(rest);
+    } else if path.is_relative() {
         let here = env::current_dir()
             .map_err(|error| t("Can't tell which folder you are in: %s", &[&error]))?;
         path = here.join(path);
