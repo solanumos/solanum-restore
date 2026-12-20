@@ -9,6 +9,7 @@ use crate::label;
 
 pub const ROOT: &str = "root";
 pub const HOME: &str = "home";
+pub const COUNTS: [&str; 3] = ["daily", "weekly", "monthly"];
 const SOCKET: &str = "/run/dbus/system_bus_socket";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +49,12 @@ pub struct Row {
     pub packages: Option<u32>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub on: bool,
+    pub counts: [u32; 3],
+}
+
 fn run(local: bool, config: &str, args: &[&str]) -> Result<String, String> {
     let mut all = Vec::new();
     if local || (crate::root() && !Path::new(SOCKET).exists()) {
@@ -84,6 +91,20 @@ pub fn value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
         .filter_map(|line| line.trim().strip_prefix(key)?.strip_prefix('='))
         .last()
         .map(|value| value.trim().trim_matches('"'))
+}
+
+pub fn kept() -> Result<Kept, String> {
+    let path = Path::new("/etc/snapper/configs").join(ROOT);
+    let text = fs::read_to_string(&path)
+        .map_err(|error| t("Can't read %s: %s", &[&path.display(), &error]))?;
+    let count = |name: &str| {
+        let limit = value(&text, &format!("TIMELINE_LIMIT_{}", name.to_uppercase()))?;
+        limit.rsplit('-').next()?.parse().ok()
+    };
+    Ok(Kept {
+        on: value(&text, "TIMELINE_CREATE") == Some("yes"),
+        counts: COUNTS.map(|name| count(name).unwrap_or(0)),
+    })
 }
 
 pub fn folder(config: &str) -> PathBuf {

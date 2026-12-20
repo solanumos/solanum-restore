@@ -16,17 +16,49 @@ pub fn number(text: &str) -> Result<u32, String> {
     restore_points::number(text).ok_or_else(|| t("%s isn't a restore point's number", &[&text]))
 }
 
+fn unset() -> String {
+    t(
+        "Restore points aren't set up. solanum-restore setup sets them up, or says why it can't.",
+        &[],
+    )
+}
+
 pub fn rows() -> Result<Vec<Row>, String> {
     Layout::read()?;
     if !list::configured(ROOT) {
-        return Err(t(
-            "Restore points aren't set up. solanum-restore setup sets them up, or says why it can't.",
-            &[],
-        ));
+        return Err(unset());
     }
     let mut rows = list::rows(&list::points(ROOT)?);
     rows.reverse();
     Ok(rows)
+}
+
+pub fn kept(json: bool) -> Done {
+    if !list::configured(ROOT) {
+        return Err(unset());
+    }
+    let kept = list::kept()?;
+    let [daily, weekly, monthly] = kept.counts;
+    if json {
+        println!(
+            "{}",
+            json!({"on": kept.on, "daily": daily, "weekly": weekly, "monthly": monthly})
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let on = match kept.on {
+        true => t("Restore points are on", &[]),
+        false => t("Restore points are off", &[]),
+    };
+    println!("{on}");
+    println!(
+        "{}",
+        t(
+            "%d daily, %d weekly and %d monthly automatic ones are kept",
+            &[&daily, &weekly, &monthly]
+        )
+    );
+    Ok(ExitCode::SUCCESS)
 }
 
 pub fn restart() -> Option<String> {

@@ -36,7 +36,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "{}",
         t(
-            "usage: solanum-restore [list | compare N | take [WORDS] | back N [--anyway] | delete N… | delete @-OLD | keep daily N weekly N monthly N | on | off | setup | home list | home files N [PATH] | home put-back N [--copy] [--] PATH | bar] [--json] [--events]",
+            "usage: solanum-restore [list | compare N | take [WORDS] | back N [--anyway] | delete N… | delete @-OLD | keep [daily N] [weekly N] [monthly N] | on | off | setup | home list | home files N [PATH] | home put-back N [--copy] [--] PATH | bar] [--json] [--events]",
             &[]
         )
     );
@@ -68,10 +68,11 @@ fn main() -> ExitCode {
         ["back", number] => act::back(number, anyway, events),
         ["delete", name] if name.starts_with("@-") => act::helper("delete-old", &[name], events),
         ["delete", numbers @ ..] if !numbers.is_empty() => act::helper("delete", numbers, events),
-        ["keep", "daily", daily, "weekly", weekly, "monthly", monthly] => {
-            let args = ["daily", daily, "weekly", weekly, "monthly", monthly];
-            act::helper("keep", &args, events)
-        }
+        ["keep"] => show::kept(json),
+        ["keep", counts @ ..] => match act::counts(counts) {
+            Some(asked) => act::keep(asked, events),
+            None => return usage(),
+        },
         [on @ ("on" | "off")] => act::helper("switch", &[on], events),
         ["setup"] => act::helper("setup", &[], events),
         ["home", "list"] => home::list(json),

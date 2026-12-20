@@ -2,6 +2,7 @@ use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
 use restore_points::compare;
+use restore_points::list::{self, COUNTS};
 use solanum_common::events::{self, Answer, Ending, Event, Kind};
 use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED, Root};
 use solanum_common::words::t;
@@ -86,6 +87,35 @@ pub fn take(words: &[&str], events: bool) -> Done {
     }
     fits(words)?;
     helper("take", &[words], events)
+}
+
+pub fn counts(words: &[&str]) -> Option<[Option<String>; 3]> {
+    let mut asked = [None, None, None];
+    for pair in words.chunks(2) {
+        let [name, count] = pair else {
+            return None;
+        };
+        let at = COUNTS.iter().position(|each| each == name)?;
+        let digits = (1..=3).contains(&count.len()) && count.bytes().all(|b| b.is_ascii_digit());
+        if !digits || asked[at].replace(count.to_string()).is_some() {
+            return None;
+        }
+    }
+    Some(asked)
+}
+
+pub fn keep(asked: [Option<String>; 3], events: bool) -> Done {
+    let now = match asked.iter().all(Option::is_some) {
+        true => [0; 3],
+        false => list::kept()?.counts,
+    };
+    let mut args = Vec::new();
+    for ((name, asked), now) in COUNTS.into_iter().zip(asked).zip(now) {
+        args.push(name.to_string());
+        args.push(asked.unwrap_or_else(|| now.to_string()));
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    helper("keep", &args, events)
 }
 
 fn tell(lines: &[String], events: bool) {
