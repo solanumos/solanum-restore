@@ -5,6 +5,7 @@ use restore_points::compare;
 use restore_points::list::{self, COUNTS};
 use solanum_common::events::{self, Answer, Ending, Event, Kind};
 use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED, Root};
+use solanum_common::run::Limit;
 use solanum_common::words::t;
 
 use crate::show::{self, Done};
@@ -57,6 +58,23 @@ fn run(root: Root, events: bool) -> Done {
         }
     }
     Ok(code(&ending))
+}
+
+pub fn restart() -> Done {
+    if show::restart().is_none() {
+        return Err(t("Nothing waits for a restart", &[]));
+    }
+    let output = Limit::secs(60)
+        .english()
+        .capture("systemctl", &["reboot"])
+        .map_err(|error| t("Can't run systemctl: %s", &[&error]))?;
+    match output.ok() {
+        true => Ok(ExitCode::SUCCESS),
+        false => Err(t(
+            "The computer didn't restart: %s",
+            &[&output.errors().trim()],
+        )),
+    }
 }
 
 pub fn fits(words: &str) -> Result<(), String> {

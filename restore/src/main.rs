@@ -37,7 +37,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "{}",
         t(
-            "usage: solanum-restore [--tui | list | compare N | take [WORDS] | back N [--anyway] | delete N… | delete @-OLD | keep [daily N] [weekly N] [monthly N] | on | off | setup | waiting | home list | home files N [PATH] | home put-back N [--copy] [--] PATH | bar] [--json] [--events]",
+            "usage: solanum-restore [--tui | list | compare N | take [WORDS] | back N [--anyway] | delete N… | delete @-OLD | keep [daily N] [weekly N] [monthly N] | on | off | setup | waiting | restart | home list | home files N [PATH] | home put-back N [--copy] [--] PATH | bar] [--json] [--events]",
             &[]
         )
     );
@@ -96,6 +96,7 @@ fn main() -> ExitCode {
         [on @ ("on" | "off")] => act::helper("switch", &[on], events),
         ["setup"] => act::helper("setup", &[], events),
         ["waiting"] => show::waiting(json),
+        ["restart"] => act::restart(),
         ["home", "list"] => home::list(json),
         ["home", "files", number] => home::files(number, "", json),
         ["home", "files", number, path] => home::files(number, path, json),
