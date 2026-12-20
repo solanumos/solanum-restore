@@ -5,13 +5,14 @@ mod show;
 mod tell;
 
 use std::env;
+use std::io;
 use std::process::ExitCode;
 
 use solanum_common::events::{self, Event, Kind};
-use solanum_common::tui;
 use solanum_common::words::{self, t};
+use solanum_common::{run, tui};
 
-const OPTIONS: [&str; 4] = ["--json", "--events", "--anyway", "--copy"];
+const OPTIONS: [&str; 5] = ["--json", "--events", "--anyway", "--copy", "--tui"];
 
 fn split(all: Vec<String>) -> Result<(Vec<String>, Vec<String>), String> {
     let (mut words, mut options, mut ended) = (Vec::new(), Vec::new(), false);
@@ -36,11 +37,27 @@ fn usage() -> ExitCode {
     eprintln!(
         "{}",
         t(
-            "usage: solanum-restore [list | compare N | take [WORDS] | back N [--anyway] | delete N… | delete @-OLD | keep [daily N] [weekly N] [monthly N] | on | off | setup | waiting | home list | home files N [PATH] | home put-back N [--copy] [--] PATH | bar] [--json] [--events]",
+            "usage: solanum-restore [--tui | list | compare N | take [WORDS] | back N [--anyway] | delete N… | delete @-OLD | keep [daily N] [weekly N] [monthly N] | on | off | setup | waiting | home list | home files N [PATH] | home put-back N [--copy] [--] PATH | bar] [--json] [--events]",
             &[]
         )
     );
     ExitCode::from(2)
+}
+
+fn none() -> show::Done {
+    if env::var_os("WAYLAND_DISPLAY").is_some() {
+        match run::detach("solanum-settings", &["open", "restore"]) {
+            Ok(()) => return Ok(ExitCode::SUCCESS),
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                return Err(t("Can't open Settings: %s", &[&error]));
+            }
+            Err(_) => {}
+        }
+    }
+    match tui::usable() {
+        true => page::run(),
+        false => show::list(false),
+    }
 }
 
 fn main() -> ExitCode {
@@ -56,12 +73,15 @@ fn main() -> ExitCode {
     let (json, events) = (has("--json"), has("--events"));
     let (anyway, copy) = (has("--anyway"), has("--copy"));
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let tui = has("--tui");
     let putting = words.get(..2) == Some(&["home", "put-back"][..]);
-    if (anyway && words.first() != Some(&"back")) || (copy && !putting) {
+    let alone = words.is_empty() && options.len() == 1;
+    if (anyway && words.first() != Some(&"back")) || (copy && !putting) || (tui && !alone) {
         return usage();
     }
     let done = match words.as_slice() {
-        [] if !json && !events && tui::usable() => page::run(),
+        [] if tui => page::run(),
+        [] if !json && !events => none(),
         [] | ["list"] => show::list(json),
         ["compare", number] => show::compare(number, json, events),
         ["take", words @ ..] => act::take(words, events),
