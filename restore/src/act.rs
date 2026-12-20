@@ -142,6 +142,24 @@ fn typed(lines: &[String], ask: &str, events: bool) -> String {
     line
 }
 
+fn accepted(risk: &str) -> bool {
+    let ask = t(
+        "This is crucial: %s Going back anyway means you accept that risk.",
+        &[&risk],
+    );
+    let yes = t("Restore it anyway", &[]);
+    events::ask(&Event::new(Kind::Choose, &ask).with(&[&yes])) == Answer::Given(yes)
+}
+
+fn unchanged(events: bool) -> ExitCode {
+    let kept = t("Nothing changed", &[]);
+    match events {
+        true => events::send(&Event::new(Kind::Skip, &kept)),
+        false => println!("{kept}"),
+    }
+    ExitCode::FAILURE
+}
+
 pub fn back(text: &str, anyway: bool, events: bool) -> Done {
     let number = show::number(text)?;
     compare::exists(number)?;
@@ -151,14 +169,19 @@ pub fn back(text: &str, anyway: bool, events: bool) -> Done {
         Err(why) => vec![why.clone()],
     };
     let risk = seen.as_ref().ok().and_then(|seen| seen.kernel.as_deref());
-    if risk.is_some() && !anyway {
+    if let Some(risk) = risk.filter(|_| !anyway) {
         tell(&lines, events);
-        return Err(t(
-            "Restore point %d may not start as it is, so going back to it needs solanum-restore back %d --anyway. Nothing changed.",
-            &[&number, &number],
-        ));
-    }
-    if anyway {
+        if !events {
+            return Err(t(
+                "Restore point %d may not start as it is, so going back to it needs solanum-restore back %d --anyway. Nothing changed.",
+                &[&number, &number],
+            ));
+        }
+        if !accepted(risk) {
+            return Ok(unchanged(events));
+        }
+        lines.clear();
+    } else if anyway {
         lines.push(match risk {
             Some(risk) => t(
                 "This is crucial: %s Going back anyway means you accept that risk.",
@@ -175,14 +198,13 @@ pub fn back(text: &str, anyway: bool, events: bool) -> Done {
         &[&number, &number],
     );
     if typed(&lines, &ask, events).trim() != number.to_string() {
-        let kept = t("Nothing changed", &[]);
-        match events {
-            true => events::send(&Event::new(Kind::Skip, &kept)),
-            false => println!("{kept}"),
-        }
-        return Ok(ExitCode::FAILURE);
+        return Ok(unchanged(events));
     }
-    let verb = if anyway { "anyway" } else { "to" };
+    let verb = if anyway || risk.is_some() {
+        "anyway"
+    } else {
+        "to"
+    };
     let root = privilege::root("restore").action("back");
     run(root.verb(verb, &[&number.to_string()]), events)
 }
