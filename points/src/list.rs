@@ -52,7 +52,7 @@ pub struct Row {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kept {
     pub on: bool,
-    pub counts: [u32; 3],
+    pub counts: [Option<u32>; 3],
 }
 
 fn run(local: bool, config: &str, args: &[&str]) -> Result<String, String> {
@@ -103,7 +103,7 @@ pub fn kept() -> Result<Kept, String> {
     };
     Ok(Kept {
         on: value(&text, "TIMELINE_CREATE") == Some("yes"),
-        counts: COUNTS.map(|name| count(name).unwrap_or(0)),
+        counts: COUNTS.map(count),
     })
 }
 

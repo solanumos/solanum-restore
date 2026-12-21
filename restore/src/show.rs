@@ -51,11 +51,13 @@ pub fn kept(json: bool) -> Done {
         false => t("Restore points are off", &[]),
     };
     println!("{on}");
+    let shown =
+        |count: Option<u32>| count.map_or_else(|| t("unknown", &[]), |count| count.to_string());
     println!(
         "{}",
         t(
-            "%d daily, %d weekly and %d monthly automatic ones are kept",
-            &[&daily, &weekly, &monthly]
+            "Automatic ones kept: %s daily, %s weekly and %s monthly",
+            &[&shown(daily), &shown(weekly), &shown(monthly)]
         )
     );
     Ok(ExitCode::SUCCESS)

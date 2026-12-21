@@ -124,13 +124,21 @@ pub fn counts(words: &[&str]) -> Option<[Option<String>; 3]> {
 
 pub fn keep(asked: [Option<String>; 3], events: bool) -> Done {
     let now = match asked.iter().all(Option::is_some) {
-        true => [0; 3],
+        true => [None; 3],
         false => list::kept()?.counts,
     };
     let mut args = Vec::new();
     for ((name, asked), now) in COUNTS.into_iter().zip(asked).zip(now) {
+        let count = asked
+            .or_else(|| now.map(|now| now.to_string()))
+            .ok_or_else(|| {
+                t(
+                    "Can't read how many %s restore points are kept, so nothing changed",
+                    &[&name],
+                )
+            })?;
         args.push(name.to_string());
-        args.push(asked.unwrap_or_else(|| now.to_string()));
+        args.push(count);
     }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     helper("keep", &args, events)
