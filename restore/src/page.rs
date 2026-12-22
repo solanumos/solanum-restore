@@ -86,7 +86,7 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
             "This is crucial: %s Going back anyway means you accept that risk.",
             &[&risk],
         );
-        let yes = t("Go back to it anyway", &[]);
+        let yes = t("Restore it anyway", &[]);
         if !screen.confirm(&title, &[&crucial], &yes).unwrap_or(false) {
             screen.told(Status::NotRun, &t("Nothing changed", &[]));
             return;
@@ -94,11 +94,11 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
     }
     let ask = match risk {
         Some(_) => t(
-            "To go back to restore point %d anyway, type %d",
+            "To restore the system to point %d anyway, type %d",
             &[&number, &number],
         ),
         None => t(
-            "To go back to restore point %d, type %d",
+            "To restore the system to point %d, type %d",
             &[&number, &number],
         ),
     };
@@ -119,7 +119,7 @@ fn open(screen: &mut Screen, number: u32) {
         Err(why) => (vec![why], None),
     };
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-    let (back, delete) = (t("Go back to it", &[]), t("Delete it", &[]));
+    let (back, delete) = (t("Restore it", &[]), t("Delete it", &[]));
     let title = t("Restore point %d", &[&number]);
     let Ok(Some(picked)) = screen.choose(&title, &lines, &[&back, &delete]) else {
         return;
