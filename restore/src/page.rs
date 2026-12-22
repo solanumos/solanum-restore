@@ -10,6 +10,7 @@ use restore_points::compare::Comparison;
 use restore_points::old;
 use solanum_common::events::Event;
 use solanum_common::privilege::{self, PKEXEC, Root};
+use solanum_common::status::Status;
 use solanum_common::tui::{self, Page, Row, Screen};
 use solanum_common::words::t;
 
@@ -18,7 +19,10 @@ use crate::show::{self, Done};
 
 fn follow(screen: &mut Screen, root: Root, title: &str) {
     if let Err(error) = screen.follow_root(title, root) {
-        screen.notice(&t("Can't start restore-helper: %s", &[&error]));
+        screen.told(
+            Status::Fail,
+            &t("Can't start restore-helper: %s", &[&error]),
+        );
     }
 }
 
@@ -67,7 +71,7 @@ fn take(screen: &mut Screen) {
     };
     let words = words.trim();
     if let Err(why) = act::fits(words) {
-        screen.notice(&why);
+        screen.told(Status::Fail, &why);
         return;
     }
     let args: &[&str] = if words.is_empty() { &[] } else { &[words] };
@@ -84,7 +88,7 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
         );
         let yes = t("Go back to it anyway", &[]);
         if !screen.confirm(&title, &[&crucial], &yes).unwrap_or(false) {
-            screen.notice(&t("Nothing changed", &[]));
+            screen.told(Status::NotRun, &t("Nothing changed", &[]));
             return;
         }
     }
@@ -100,7 +104,7 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
     };
     let typed = screen.input(&ask, "");
     if !matches!(typed, Ok(Some(text)) if text.trim() == number.to_string()) {
-        screen.notice(&t("Nothing changed", &[]));
+        screen.told(Status::NotRun, &t("Nothing changed", &[]));
         return;
     }
     let verb = if risk.is_some() { "anyway" } else { "to" };
