@@ -12,7 +12,26 @@ use solanum_common::events::{self, Event, Kind};
 use solanum_common::words::{self, t};
 use solanum_common::{run, tui};
 
-const OPTIONS: [&str; 5] = ["--json", "--events", "--anyway", "--copy", "--tui"];
+const OPTIONS: [&str; 7] = [
+    "--json", "--events", "--anyway", "--copy", "--tui", "--help", "-h",
+];
+const USAGE: &str = "usage: solanum-restore [COMMAND] [--json] [--events]
+  (no command)                       open the restore points in Settings
+  --tui                              open them in this terminal
+  list                               every restore point, newest first
+  compare N                          what restoring point N would change
+  take [WORDS]                       take one now, with a few words to know it by
+  back N [--anyway]                  restore the system to point N; it asks first
+  delete N…                          delete restore points
+  delete @-OLD                       delete a system kept by restoring
+  keep [daily N] [weekly N] [monthly N]
+                                     how many of each are kept
+  on, off                            take them by themselves, or not
+  setup                              set them up
+  waiting, restart                   whether a restart is needed, and restart
+  home list                          when files in /home were kept
+  home files N [PATH]                the files kept at N
+  home put-back N [--copy] [--] PATH put one back";
 
 fn split(all: Vec<String>) -> Result<(Vec<String>, Vec<String>), String> {
     let (mut words, mut options, mut ended) = (Vec::new(), Vec::new(), false);
@@ -34,13 +53,7 @@ fn split(all: Vec<String>) -> Result<(Vec<String>, Vec<String>), String> {
 }
 
 fn usage() -> ExitCode {
-    eprintln!(
-        "{}",
-        t(
-            "usage: solanum-restore [--tui | list | compare N | take [WORDS] | back N [--anyway] | delete N… | delete @-OLD | keep [daily N] [weekly N] [monthly N] | on | off | setup | waiting | restart | home list | home files N [PATH] | home put-back N [--copy] [--] PATH | bar] [--json] [--events]",
-            &[]
-        )
-    );
+    eprintln!("{}", t(USAGE, &[]));
     ExitCode::from(2)
 }
 
@@ -70,6 +83,10 @@ fn main() -> ExitCode {
         }
     };
     let has = |name: &str| options.iter().any(|option| option == name);
+    if has("--help") || has("-h") {
+        println!("{}", t(USAGE, &[]));
+        return ExitCode::SUCCESS;
+    }
     let (json, events) = (has("--json"), has("--events"));
     let (anyway, copy) = (has("--anyway"), has("--copy"));
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
