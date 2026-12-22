@@ -66,7 +66,9 @@ fn asked(screen: &mut Screen, number: u32) -> Result<Comparison, String> {
 }
 
 fn take(screen: &mut Screen) {
-    let Ok(Some(words)) = screen.input(&t("Words for the new restore point", &[]), "") else {
+    let title = t("Words for the new restore point", &[]);
+    let empty = t("They say what it was before. They can stay empty.", &[]);
+    let Ok(Some(words)) = screen.input_as(&title, &[&empty], "", &t("take it", &[])) else {
         return;
     };
     let words = words.trim();
@@ -102,7 +104,7 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
             &[&number, &number],
         ),
     };
-    let typed = screen.input(&ask, "");
+    let typed = screen.input_as(&ask, &[], "", &t("restore it", &[]));
     if !matches!(typed, Ok(Some(text)) if text.trim() == number.to_string()) {
         screen.told(Status::NotRun, &t("Nothing changed", &[]));
         return;
