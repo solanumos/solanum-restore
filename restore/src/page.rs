@@ -85,7 +85,7 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
     if let Some(risk) = risk {
         let title = t("Restore point %d", &[&number]);
         let crucial = t(
-            "This is crucial: %s Going back anyway means you accept that risk.",
+            "This is crucial: %s Restoring it anyway means you accept that risk.",
             &[&risk],
         );
         let yes = t("Restore it anyway", &[]);
@@ -110,7 +110,7 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
         return;
     }
     let verb = if risk.is_some() { "anyway" } else { "to" };
-    let title = t("Going back to restore point %d", &[&number]);
+    let title = t("Restoring the system to point %d", &[&number]);
     let root = privilege::root("restore").action("back");
     follow(screen, root.verb(verb, &[&number.to_string()]), &title);
 }

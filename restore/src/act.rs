@@ -170,7 +170,7 @@ fn typed(lines: &[String], ask: &str, events: bool) -> String {
 
 fn accepted(risk: &str) -> bool {
     let ask = t(
-        "This is crucial: %s Going back anyway means you accept that risk.",
+        "This is crucial: %s Restoring it anyway means you accept that risk.",
         &[&risk],
     );
     let yes = t("Restore it anyway", &[]);
@@ -199,7 +199,7 @@ pub fn back(text: &str, anyway: bool, events: bool) -> Done {
         tell(&lines, events);
         if !events {
             return Err(t(
-                "Restore point %d may not start as it is, so going back to it needs solanum-restore back %d --anyway. Nothing changed.",
+                "Restore point %d may not start as it is, so restoring it needs solanum-restore back %d --anyway. Nothing changed.",
                 &[&number, &number],
             ));
         }
@@ -210,17 +210,17 @@ pub fn back(text: &str, anyway: bool, events: bool) -> Done {
     } else if anyway {
         lines.push(match risk {
             Some(risk) => t(
-                "This is crucial: %s Going back anyway means you accept that risk.",
+                "This is crucial: %s Restoring it anyway means you accept that risk.",
                 &[&risk],
             ),
             None => t(
-                "This is crucial. Going back anyway means you accept the risks.",
+                "This is crucial. Restoring it anyway means you accept the risks.",
                 &[],
             ),
         });
     }
     let ask = t(
-        "To go back to restore point %d, type %d and press Enter. Anything else leaves the system as it is.",
+        "To restore the system to point %d, type %d and press Enter. Anything else leaves it as it is.",
         &[&number, &number],
     );
     if typed(&lines, &ask, events).trim() != number.to_string() {

@@ -100,8 +100,8 @@ fn nested(layout: &Layout) -> Vec<String> {
 
 pub fn kept(layout: &Layout) -> String {
     let mut words = match layout.home_apart {
-        true => t("Going back keeps your files in /home as they are.", &[]),
-        false => t("Going back also takes /home back to that point.", &[]),
+        true => t("Restoring it keeps your files in /home as they are.", &[]),
+        false => t("Restoring it also takes /home back to that point.", &[]),
     };
     if layout.logs_apart {
         words = format!(
@@ -209,7 +209,7 @@ impl Comparison {
         lines.extend(self.kernel.clone());
         if !self.nested.is_empty() {
             lines.push(t(
-                "These folders are subvolumes, so they stay with the old system and are empty after going back: %s",
+                "These folders are subvolumes, so they stay with the old system and are empty in the restored one: %s",
                 &[&self.nested.join(", ")],
             ));
         }

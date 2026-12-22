@@ -37,8 +37,8 @@ pub fn back(call: &Call, anyway: bool) -> Done {
         if let Some(words) = kernels.words(number) {
             if !anyway {
                 let refused = t(
-                    "Going back anyway goes back to it. Nothing was changed.",
-                    &[],
+                    "solanum-restore back %d --anyway restores it all the same. Nothing was changed.",
+                    &[&number],
                 );
                 return Err(format!("{words} {refused}").into());
             }
