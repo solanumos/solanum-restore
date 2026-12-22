@@ -90,7 +90,7 @@ name = "take"
 label = "Take one now"
 whole = true
 asks = "text"
-question = "A few words to know it by, such as Before the new driver. They can stay empty"
+question = "What will you know it by? A few words, such as Before the new driver. They can stay empty"
 run = ["solanum-restore", "take", "--events", "--", "{text}"]
 events = true
 
