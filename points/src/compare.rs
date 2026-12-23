@@ -6,7 +6,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 use solanum_common::words::t;
 
-use crate::kernel;
+use crate::kernel::Kernels;
 use crate::layout::Layout;
 use crate::list::{ROOT, snapper};
 use crate::swap;
@@ -85,6 +85,7 @@ pub struct Comparison {
     pub number: u32,
     pub tally: Result<Tally, String>,
     pub kernel: Option<String>,
+    pub note: Option<String>,
     pub nested: Vec<String>,
     pub kept: String,
 }
@@ -131,15 +132,15 @@ pub fn exists(number: u32) -> Result<(), String> {
 pub fn with(number: u32, tally: Result<Tally, String>) -> Result<Comparison, String> {
     let layout = Layout::read()?;
     exists(number)?;
-    let point = swap::point(number);
-    let kernel = match layout.boot_apart && point.exists() {
-        true => kernel::check(Path::new("/boot"), &point).words(number),
-        false => None,
+    let kernels = match swap::point(number).exists() {
+        true => swap::kernels(&layout, number),
+        false => Kernels::Fine,
     };
     Ok(Comparison {
         number,
         tally,
-        kernel,
+        kernel: kernels.words(number),
+        note: kernels.note(number),
         nested: nested(&layout),
         kept: kept(&layout),
     })
@@ -148,7 +149,7 @@ pub fn with(number: u32, tally: Result<Tally, String>) -> Result<Comparison, Str
 impl Comparison {
     pub fn json(&self) -> Value {
         let mut value = json!({"number": self.number, "kernel": self.kernel,
-            "nested": self.nested, "kept": self.kept});
+            "note": self.note, "nested": self.nested, "kept": self.kept});
         match &self.tally {
             Ok(tally) => {
                 let folders: Vec<Value> = tally
@@ -194,6 +195,7 @@ impl Comparison {
             number: count("number")?.try_into().ok()?,
             tally,
             kernel: text("kernel"),
+            note: text("note"),
             nested: nested
                 .map(|names| {
                     let names = names.iter().filter_map(Value::as_str);
@@ -209,7 +211,7 @@ impl Comparison {
             Ok(tally) => tally.lines(),
             Err(why) => vec![why.clone()],
         };
-        lines.extend(self.kernel.clone());
+        lines.extend(self.kernel.clone().or_else(|| self.note.clone()));
         if !self.nested.is_empty() {
             lines.push(t(
                 "These folders are subvolumes, so they stay with the old system and are empty in the restored one: %s",

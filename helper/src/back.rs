@@ -1,6 +1,3 @@
-use std::path::Path;
-
-use restore_points::kernel;
 use restore_points::layout::{self, Layout};
 use restore_points::swap::{self, Recovered};
 use restore_points::top;
@@ -33,18 +30,16 @@ pub fn back(call: &Call, anyway: bool) -> Done {
     if !top::subvolume(&point) {
         return Err(t("There's no restore point %d", &[&number]).into());
     }
-    if layout.boot_apart {
-        let kernels = kernel::check(Path::new("/boot"), &point);
-        if let Some(words) = kernels.words(number) {
-            if !anyway {
-                let refused = t(
-                    "solanum-restore back %d --anyway restores it all the same. Nothing was changed.",
-                    &[&number],
-                );
-                return Err(format!("{words} {refused}").into());
-            }
-            say(Kind::Warn, &words);
+    let kernels = swap::kernels(&layout, number);
+    if let Some(words) = kernels.words(number) {
+        if !anyway {
+            let refused = t(
+                "solanum-restore back %d --anyway restores it all the same. Nothing was changed.",
+                &[&number],
+            );
+            return Err(format!("{words} {refused}").into());
         }
+        say(Kind::Warn, &words);
     }
     let running = work::running()?;
     let _awake = awake();
@@ -83,7 +78,7 @@ pub fn back(call: &Call, anyway: bool) -> Done {
         let nothing = t("Choose nothing in the boot menu this time.", &[]);
         words = format!("{words} {nothing}");
     }
-    if let Some(note) = layout::kernel_note() {
+    if let Some(note) = layout::kernel_note().or_else(|| kernels.note(number)) {
         words = format!("{words} {note}");
     }
     if let Some(kept) = kept {

@@ -7,8 +7,9 @@ use solanum_common::fs as files;
 use solanum_common::run::Limit;
 use solanum_common::words::t;
 
-use crate::kernel;
+use crate::kernel::{self, Kernels};
 use crate::layout::{FLAG, Layout, NAME};
+use crate::menu;
 use crate::top;
 
 pub const STAGING: &str = "@-going-back";
@@ -97,12 +98,22 @@ fn pause() {
     }
 }
 
-fn kernel_words(number: u32) -> Option<String> {
-    let layout = Layout::read().ok()?;
-    if !layout.boot_apart {
-        return None;
+pub fn kernels(layout: &Layout, number: u32) -> Kernels {
+    let started = layout.started().is_some();
+    match layout.boot_apart {
+        true => kernel::check(Path::new("/boot"), &point(number), started),
+        false => Kernels::Fine,
     }
-    kernel::check(Path::new("/boot"), &point(number)).words(number)
+}
+
+fn kernel_words(number: u32) -> Option<String> {
+    let kernels = kernels(&Layout::read().ok()?, number);
+    let Kernels::Other(kernel) = &kernels else {
+        return kernels.words(number);
+    };
+    let why = menu::start(kernel).err()?;
+    say(Kind::Warn, &why);
+    Kernels::Older(kernel.clone()).words(number)
 }
 
 fn waits(top: &Path, running: u64) -> bool {
@@ -117,9 +128,10 @@ fn finish(top: &Path, journal: &Journal, running: u64) -> Result<(), String> {
             &top.join(NAME).to_string_lossy(),
         ])?;
     }
+    let kernel = kernel_words(journal.number);
     if waits(top, running) {
         let mut text = format!("{}\n", journal.number);
-        if let Some(words) = kernel_words(journal.number) {
+        if let Some(words) = kernel {
             text.push_str(&format!("{words}\n"));
         }
         let flag = Path::new(FLAG);
