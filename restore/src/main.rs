@@ -29,6 +29,8 @@ Restore points
   compare N               what restoring number N would change
   take [WORDS]            take one now, with a few words to know it by
   back N                  restore the system to number N; it asks first
+  back                    the same, for the one the computer started from
+  started                 the one the computer started from, if any
   delete N...             delete them
   delete @-DATE           delete a system that restoring left behind
 
@@ -120,6 +122,10 @@ fn main() -> ExitCode {
         [] | ["list"] => show::list(json),
         ["compare", number] => show::compare(number, json, events),
         ["take", words @ ..] => act::take(words, events),
+        ["back"] => match show::started() {
+            Some(number) => act::back(&number.to_string(), anyway, events),
+            None => return misused(&words),
+        },
         ["back", number] => act::back(number, anyway, events),
         ["delete", name] if name.starts_with("@-") => act::helper("delete-old", &[name], events),
         ["delete", numbers @ ..] if !numbers.is_empty() => act::helper("delete", numbers, events),
@@ -131,6 +137,7 @@ fn main() -> ExitCode {
         [on @ ("on" | "off")] => act::helper("switch", &[on], events),
         ["setup"] => act::helper("setup", &[], events),
         ["waiting"] => show::waiting(json),
+        ["started"] => show::here(json),
         ["restart"] => act::restart(),
         ["home", "list"] => home::list(json),
         ["home", "files", number] => home::files(number, "", json),

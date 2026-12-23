@@ -97,6 +97,55 @@ pub fn restart() -> Option<String> {
     })
 }
 
+pub fn started() -> Option<u32> {
+    let number = Layout::read().ok()?.started()?;
+    layout::restart_first().is_none().then_some(number)
+}
+
+pub fn started_row() -> Option<(u32, Option<Row>)> {
+    let number = started()?;
+    let mut points = list::points(ROOT).unwrap_or_default();
+    points.retain(|point| point.number == number);
+    Some((number, list::rows(&points).pop()))
+}
+
+pub fn started_words() -> Option<String> {
+    let (number, row) = started_row()?;
+    Some(match row {
+        Some(row) => t(
+            "You started from restore point %d, of %s",
+            &[&number, &label::short(&row.date)],
+        ),
+        None => t("You started from restore point %d", &[&number]),
+    })
+}
+
+fn started_line() -> Option<String> {
+    let back = t(
+        "It can't be changed. solanum-restore back makes it your system for good",
+        &[],
+    );
+    started_words().map(|words| format!("{words}. {back}"))
+}
+
+pub fn here(json: bool) -> Done {
+    if !json {
+        started_line().iter().for_each(|line| println!("{line}"));
+        return Ok(ExitCode::SUCCESS);
+    }
+    let all: Vec<_> = started_row()
+        .iter()
+        .map(|(number, row)| {
+            let words = row.as_ref().map(Row::label);
+            let when = row.as_ref().map(|row| label::short(&row.date));
+            let words = words.unwrap_or_else(|| t("Restore point %d", &[number]));
+            json!({"id": number, "label": words, "when": when})
+        })
+        .collect();
+    println!("{}", json!(all));
+    Ok(ExitCode::SUCCESS)
+}
+
 pub fn digits(rows: &[Row]) -> usize {
     let numbers = rows.iter().map(|row| row.number.to_string().len());
     numbers.max().unwrap_or(1)
@@ -142,6 +191,9 @@ pub fn list(json: bool) -> Done {
             true => print::marked(Status::Warn, &words),
             false => println!("{words}"),
         }
+    }
+    if let Some(line) = started_line() {
+        println!("{line}");
     }
     if rows.is_empty() {
         println!("{}", t("There are no restore points yet", &[]));
