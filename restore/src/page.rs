@@ -7,7 +7,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::thread::{self, JoinHandle};
 
 use restore_points::compare::Comparison;
-use restore_points::old;
+use restore_points::{label, old};
 use solanum_common::events::Event;
 use solanum_common::privilege::{self, PKEXEC, Root};
 use solanum_common::status::Status;
@@ -90,7 +90,7 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
         );
         let yes = t("Restore it anyway", &[]);
         if !screen.confirm(&title, &[&crucial], &yes).unwrap_or(false) {
-            screen.told(Status::NotRun, &t("Nothing changed", &[]));
+            screen.notice(&t("Nothing changed", &[]));
             return;
         }
     }
@@ -106,7 +106,7 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
     };
     let typed = screen.input_as(&ask, &[], "", &t("restore it", &[]));
     if !matches!(typed, Ok(Some(text)) if text.trim() == number.to_string()) {
-        screen.told(Status::NotRun, &t("Nothing changed", &[]));
+        screen.notice(&t("Nothing changed", &[]));
         return;
     }
     let verb = if risk.is_some() { "anyway" } else { "to" };
@@ -115,12 +115,13 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
     follow(screen, root.verb(verb, &[&number.to_string()]), &title);
 }
 
-fn open(screen: &mut Screen, number: u32) {
-    let (lines, kernel) = match show::compared(number, |number| asked(screen, number)) {
+fn open(screen: &mut Screen, number: u32, what: &str) {
+    let (compared, kernel) = match show::compared(number, |number| asked(screen, number)) {
         Ok(seen) => (seen.lines(), seen.kernel),
         Err(why) => (vec![why], None),
     };
-    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let mut lines = vec![what, ""];
+    lines.extend(compared.iter().map(String::as_str));
     let (back, delete) = (t("Restore it", &[]), t("Delete it", &[]));
     let title = t("Restore point %d", &[&number]);
     let Ok(Some(picked)) = screen.choose(&title, &lines, &[&back, &delete]) else {
@@ -128,7 +129,15 @@ fn open(screen: &mut Screen, number: u32) {
     };
     if picked == back {
         go(screen, number, kernel.as_deref());
-    } else if picked == delete && screen.confirm(&title, &lines, &delete).unwrap_or(false) {
+    } else if picked == delete {
+        let ask = t("Delete restore point %d?", &[&number]);
+        let gone = t("It can't be undone.", &[]);
+        if !screen
+            .confirm(&ask, &[what, "", &gone], &delete)
+            .unwrap_or(false)
+        {
+            return;
+        }
         let title = t("Deleting restore point %d", &[&number]);
         let root = privilege::root("restore").verb("delete", &[&number.to_string()]);
         follow(screen, root, &title);
@@ -148,39 +157,57 @@ fn forget(screen: &mut Screen, name: &str) {
     }
 }
 
+fn restart(screen: &mut Screen) {
+    let ask = t("Restart the computer now?", &[]);
+    let save = t("Save your work first.", &[]);
+    let yes = t("Restart now", &[]);
+    if screen.confirm(&ask, &[&save], &yes).unwrap_or(false) {
+        if let Err(why) = act::restart() {
+            screen.told(Status::Fail, &why);
+        }
+    }
+}
+
 fn rows() -> Vec<Row> {
     let mut rows = Vec::new();
-    let heading = t("Restore points", &[]);
     if let Some(words) = show::restart() {
-        rows.push(Row::note(&t("Restart", &[]), &words));
+        let row = Row::button(&words, &t("Restart", &[])).status(Some(Status::Warn));
+        rows.push(row.on_change(|_, screen| restart(screen)));
+        rows.push(Row::heading(""));
     }
     match show::rows() {
-        Err(why) => rows.push(Row::note(&heading, &why)),
-        Ok(points) if points.is_empty() => rows.push(Row::note(
-            &heading,
-            &t("There are no restore points yet", &[]),
-        )),
+        Err(why) => rows.push(Row::note(&why, "").status(Some(Status::Warn))),
+        Ok(points) if points.is_empty() => {
+            rows.push(Row::note(&t("There are no restore points yet", &[]), ""))
+        }
         Ok(points) => {
+            let digits = show::digits(&points);
             for point in points {
-                let number = point.number;
-                let row = Row::button(&point.line(), &t("Open", &[]));
-                rows.push(row.on_change(move |_, screen| open(screen, number)));
+                let (number, date) = (point.number, label::short(&point.date));
+                let what = format!("{date}  {}", point.label());
+                let row = Row::opens(&point.name(digits)).detail(&date);
+                rows.push(row.on_change(move |_, screen| open(screen, number, &what)));
             }
         }
     }
-    for old in old::read().into_iter().rev() {
-        let row = Row::button(&show::old_line(&old), &t("Open", &[]));
+    let olds = old::read();
+    if !olds.is_empty() {
+        rows.push(Row::heading(&t("Old systems", &[])));
+    }
+    for old in olds.into_iter().rev() {
+        let row = Row::opens(&t("The system before you went back", &[]));
+        let row = row.detail(&label::short(&old.date));
         rows.push(row.on_change(move |_, screen| forget(screen, &old.name)));
     }
     rows
 }
 
 pub fn run() -> Done {
-    let page = Page::new(&t("Restore points", &[])).fill(rows).key(
-        't',
-        &t("take a restore point", &[]),
-        take,
-    );
+    let about = "The system as it was before each update, once a day, and when you took one";
+    let page = Page::new(&t("Restore points", &[]))
+        .about(&t(about, &[]))
+        .fill(rows)
+        .key('t', &t("take a restore point", &[]), take);
     tui::run(page).map_err(|error| t("The screen didn't work: %s", &[&error]))?;
     Ok(ExitCode::SUCCESS)
 }

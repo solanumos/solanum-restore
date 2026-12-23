@@ -95,10 +95,15 @@ pub fn restart() -> Option<String> {
     })
 }
 
-pub fn old_line(old: &Old) -> String {
+pub fn digits(rows: &[Row]) -> usize {
+    let numbers = rows.iter().map(|row| row.number.to_string().len());
+    numbers.max().unwrap_or(1)
+}
+
+pub fn old_line(old: &Old, digits: usize) -> String {
     let before = t("The system before you went back", &[]);
     let date = label::short(&old.date);
-    format!("{:>5}  {date}  {before}: {}", "", old.name)
+    format!("{:>digits$}  {date}  {before}: {}", "", old.name)
 }
 
 pub fn list(json: bool) -> Done {
@@ -136,11 +141,12 @@ pub fn list(json: bool) -> Done {
     if rows.is_empty() {
         println!("{}", t("There are no restore points yet", &[]));
     }
+    let digits = digits(&rows);
     for row in &rows {
-        println!("{}", row.line());
+        println!("{}", row.line(digits));
     }
     for old in olds.iter().rev() {
-        println!("{}", old_line(old));
+        println!("{}", old_line(old, digits));
     }
     Ok(ExitCode::SUCCESS)
 }

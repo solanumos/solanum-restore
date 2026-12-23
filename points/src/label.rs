@@ -98,13 +98,13 @@ impl Row {
         }
     }
 
-    pub fn line(&self) -> String {
-        format!(
-            "{:>5}  {}  {}",
-            self.number,
-            short(&self.date),
-            self.label()
-        )
+    pub fn name(&self, digits: usize) -> String {
+        format!("{:>digits$}  {}", self.number, self.label())
+    }
+
+    pub fn line(&self, digits: usize) -> String {
+        let (number, date) = (self.number, short(&self.date));
+        format!("{number:>digits$}  {date}  {}", self.label())
     }
 }
 

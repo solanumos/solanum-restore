@@ -70,8 +70,11 @@ impl Tally {
         )];
         if !self.folders.is_empty() {
             lines.push(t("Most of it is in:", &[]));
+            let folders = self.folders.iter();
+            let long = folders.map(|(folder, _)| folder.chars().count()).max();
+            let long = long.unwrap_or(0);
             for (folder, count) in &self.folders {
-                lines.push(format!("  {folder}  {count}"));
+                lines.push(format!("  {folder:<long$}  {count:>6}"));
             }
         }
         lines
