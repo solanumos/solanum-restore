@@ -7,7 +7,9 @@ use restore_points::list::{self, ROOT, Row};
 use restore_points::old::{self, Old};
 use serde_json::json;
 use solanum_common::events::{self, Event, Kind};
+use solanum_common::print;
 use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED};
+use solanum_common::status::Status;
 use solanum_common::words::t;
 
 pub type Done = Result<ExitCode, String>;
@@ -136,7 +138,10 @@ pub fn list(json: bool) -> Done {
         return Ok(ExitCode::SUCCESS);
     }
     if let Some(words) = restart {
-        println!("{words}");
+        match print::lit() {
+            true => print::marked(Status::Warn, &words),
+            false => println!("{words}"),
+        }
     }
     if rows.is_empty() {
         println!("{}", t("There are no restore points yet", &[]));
@@ -224,7 +229,7 @@ pub fn compare(text: &str, json: bool, events: bool) -> Done {
         }
         events::send(&Event::new(Kind::Done, &t("Compared", &[])));
     } else {
-        seen.lines().iter().for_each(|line| println!("{line}"));
+        seen.lines().iter().for_each(|line| print::line(0, line));
     }
     Ok(code)
 }

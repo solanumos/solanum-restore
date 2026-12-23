@@ -9,9 +9,9 @@ use std::process::ExitCode;
 use restore_points::label;
 use restore_points::list::{self, HOME, Point};
 use serde_json::json;
-use solanum_common::paths;
 use solanum_common::run::Limit;
 use solanum_common::words::t;
+use solanum_common::{paths, print};
 
 use crate::show::{self, Done};
 
@@ -146,12 +146,19 @@ pub fn files(number: &str, path: &str, json: bool) -> Done {
         .collect();
     all.sort_by_key(|(name, kind, _, _)| (*kind != "dir", name.to_lowercase()));
     for (name, kind, size, time) in &all {
-        match json {
-            true => println!(
+        match (json, print::lit()) {
+            (true, _) => println!(
                 "{}",
                 json!({"name": name, "kind": kind, "size": size, "time": time})
             ),
-            false => println!("{kind:<4} {size:>12} {time}  {name}"),
+            (false, false) => println!("{kind:<4} {size:>12} {time}  {name}"),
+            (false, true) => {
+                let (size, end) = match *kind {
+                    "dir" => (String::new(), "/"),
+                    _ => (print::size(*size), ""),
+                };
+                println!("{size:>10}  {}  {name}{end}", label::short(time));
+            }
         }
     }
     Ok(ExitCode::SUCCESS)

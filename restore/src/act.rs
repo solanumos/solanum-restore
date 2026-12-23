@@ -4,6 +4,7 @@ use std::process::ExitCode;
 use restore_points::compare;
 use restore_points::list::{self, COUNTS};
 use solanum_common::events::{self, Answer, Ending, Event, Kind};
+use solanum_common::print::{self, Told};
 use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED, Root};
 use solanum_common::run::Limit;
 use solanum_common::words::t;
@@ -41,10 +42,14 @@ fn run(root: Root, events: bool) -> Done {
         });
     }
     let mut started = started;
+    let mut told = Told::new();
     for event in started.by_ref() {
-        print(&event);
+        if !told.heard(&event) {
+            print(&event);
+        }
     }
     let ending = started.end();
+    told.end(ending.ok());
     if !ending.ok() {
         match ending.code {
             Some(DISMISSED | NOT_ALLOWED) => {
@@ -148,7 +153,7 @@ fn tell(lines: &[String], events: bool) {
     for line in lines {
         match events {
             true => events::send(&Event::new(Kind::Text, line)),
-            false => println!("{line}"),
+            false => print::line(0, line),
         }
     }
 }
