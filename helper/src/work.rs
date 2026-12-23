@@ -64,10 +64,21 @@ pub fn ready() -> Result<(), String> {
     }
 }
 
+pub fn own(layout: &Layout) -> Result<(), String> {
+    match layout.started() {
+        None => Ok(()),
+        Some(number) => Err(t(
+            "You started from restore point %d, and it can't be changed. solanum-restore back makes it your system first.",
+            &[&number],
+        )),
+    }
+}
+
 pub fn take(call: &Call) -> Done {
     let _held = changing()?;
     recover()?;
     ready()?;
+    own(&Layout::read()?)?;
     trim();
     let words = match call.args.first() {
         Some(words) => words.clone(),
@@ -97,6 +108,13 @@ pub fn delete(call: &Call) -> Done {
         .collect();
     let points = list::points(ROOT)?;
     let numbers = list::pairs(&points, &asked);
+    if let Some(number) = Layout::read()?.started().filter(|at| numbers.contains(at)) {
+        return Err(t(
+            "The computer runs from restore point %d now, so it stays",
+            &[&number],
+        )
+        .into());
+    }
     let gone: Vec<Row> = list::rows(&points)
         .into_iter()
         .filter(|row| numbers.contains(&row.number))
@@ -150,6 +168,7 @@ pub fn keep(call: &Call) -> Done {
     let _held = changing()?;
     recover()?;
     ready()?;
+    own(&Layout::read()?)?;
     let [_, daily, _, weekly, _, monthly] = call.args.as_slice() else {
         return Err(t("keep takes daily N weekly N monthly N", &[]).into());
     };

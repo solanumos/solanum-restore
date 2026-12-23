@@ -256,6 +256,7 @@ pub fn switch(call: &Call) -> Done {
     let _held = work::changing()?;
     work::recover()?;
     work::ready()?;
+    work::own(&Layout::read()?)?;
     let on = call.args[0] == "on";
     let (create, apt) = match on {
         true => ("TIMELINE_CREATE=yes", "no"),
@@ -305,6 +306,7 @@ pub fn setup(call: &Call) -> Done {
         Err(busy) => return Err(busy.to_string().into()),
     };
     let layout = Layout::read()?;
+    work::own(&layout)?;
     layout::starts(&layout)?;
     if let Some(number) = layout::restart_first() {
         return Err(work::restart_first(number).into());
