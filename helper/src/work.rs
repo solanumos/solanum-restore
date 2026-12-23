@@ -2,8 +2,9 @@ use std::error::Error;
 use std::path::Path;
 
 use restore_points::compare;
+use restore_points::label;
 use restore_points::layout::{self, Layout};
-use restore_points::list::{self, Point, ROOT};
+use restore_points::list::{self, Point, ROOT, Row};
 use restore_points::old;
 use restore_points::swap;
 use restore_points::top;
@@ -94,17 +95,21 @@ pub fn delete(call: &Call) -> Done {
         .iter()
         .filter_map(|arg| restore_points::number(arg))
         .collect();
-    let numbers: Vec<String> = list::pairs(&list::points(ROOT)?, &asked)
-        .iter()
-        .map(u32::to_string)
+    let points = list::points(ROOT)?;
+    let numbers = list::pairs(&points, &asked);
+    let gone: Vec<Row> = list::rows(&points)
+        .into_iter()
+        .filter(|row| numbers.contains(&row.number))
         .collect();
+    let numbers: Vec<String> = numbers.iter().map(u32::to_string).collect();
     let mut args = vec!["delete", "--sync"];
     args.extend(numbers.iter().map(String::as_str));
     list::snapper(ROOT, &args)?;
-    say(
-        Kind::Ok,
-        &t("Deleted restore point %s", &[&numbers.join(", ")]),
-    );
+    for row in &gone {
+        let (name, date) = (row.label(), label::short(&row.date));
+        let words = "Deleted restore point %d: %s, %s";
+        say(Kind::Ok, &t(words, &[&row.number, &name, &date]));
+    }
     Ok(())
 }
 
