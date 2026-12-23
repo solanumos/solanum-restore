@@ -124,7 +124,12 @@ fn open(screen: &mut Screen, number: u32, what: &str) {
     lines.extend(compared.iter().map(String::as_str));
     let (back, delete) = (t("Restore it", &[]), t("Delete it", &[]));
     let title = t("Restore point %d", &[&number]);
-    let Ok(Some(picked)) = screen.choose(&title, &lines, &[&back, &delete]) else {
+    let both = [back.as_str(), delete.as_str()];
+    let choices = match show::started() == Some(number) {
+        true => &both[..1],
+        false => &both[..],
+    };
+    let Ok(Some(picked)) = screen.choose(&title, &lines, choices) else {
         return;
     };
     if picked == back {
@@ -177,6 +182,12 @@ fn rows() -> Vec<Row> {
     if let Some(words) = show::restart() {
         let row = Row::button(&words, &t("Restart", &[])).status(Some(Status::Warn));
         rows.push(row.on_change(|_, screen| restart(screen)));
+        rows.push(Row::heading(""));
+    }
+    if let (Some(number), Some(words)) = (show::started(), show::started_words()) {
+        let help = "It's the system as it was then, and can't be changed. Restore it, and it's your system from the next start on";
+        let row = Row::button(&words, &t("Restore it", &[])).help(&t(help, &[]));
+        rows.push(row.on_change(move |_, screen| open(screen, number, &words)));
         rows.push(Row::heading(""));
     }
     match show::rows() {
