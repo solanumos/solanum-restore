@@ -27,6 +27,27 @@ only = "id=setup"
 run = ["solanum-restore", "{id}", "--events"]
 events = true
 
+[[list]]
+name = "restore.started"
+page = "restore"
+section = "Restore points"
+after = "heading"
+label = "You started from a restore point"
+help = "The system is as it was then, and can't be changed. Restore it for good, and it's your system from the next start on"
+hide = true
+get = ["solanum-restore", "started", "--json"]
+
+[list.item]
+id = "id"
+label = "label"
+detail = "when"
+
+[[list.action]]
+name = "back"
+label = "Restore it for good"
+run = ["solanum-restore", "back", "{id}", "--events"]
+events = true
+
 [[row]]
 name = "restore.on"
 page = "restore"
