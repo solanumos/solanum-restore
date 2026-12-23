@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use solanum_common::words::t;
 
 use crate::kernel::Kernels;
-use crate::layout::Layout;
+use crate::layout::{Layout, NAME};
 use crate::list::{ROOT, snapper};
 use crate::swap;
 use crate::top;
@@ -84,6 +84,7 @@ impl Tally {
 pub struct Comparison {
     pub number: u32,
     pub tally: Result<Tally, String>,
+    pub here: Option<String>,
     pub kernel: Option<String>,
     pub note: Option<String>,
     pub nested: Vec<String>,
@@ -91,12 +92,16 @@ pub struct Comparison {
 }
 
 fn nested(layout: &Layout) -> Vec<String> {
-    let Ok(text) = top::btrfs(&["subvolume", "list", "-o", "/"]) else {
+    let (args, name): (&[&str], _) = match layout.started() {
+        Some(_) => (&["subvolume", "list", "/"], NAME),
+        None => (&["subvolume", "list", "-o", "/"], layout.running.as_str()),
+    };
+    let Ok(text) = top::btrfs(args) else {
         return Vec::new();
     };
     text.lines()
         .filter_map(|line| line.split_once(" path ").map(|(_, path)| path))
-        .filter_map(|path| path.strip_prefix(layout.running.as_str()))
+        .filter_map(|path| path.strip_prefix(name))
         .filter(|path| path.starts_with('/'))
         .map(str::to_string)
         .collect()
@@ -116,8 +121,25 @@ pub fn kept(layout: &Layout) -> String {
     words
 }
 
+fn here(started: u32, number: u32) -> String {
+    match started == number {
+        true => t(
+            "The computer runs from this restore point now, so what you see is what you get.",
+            &[],
+        ),
+        false => t(
+            "The computer runs from restore point %d now, so this one can't be compared with your system.",
+            &[&started],
+        ),
+    }
+}
+
 pub fn comparison(number: u32) -> Result<Comparison, String> {
-    with(number, compare(number))
+    let tally = match Layout::read()?.started() {
+        Some(_) => Ok(Tally::default()),
+        None => compare(number),
+    };
+    with(number, tally)
 }
 
 pub fn exists(number: u32) -> Result<(), String> {
@@ -139,6 +161,7 @@ pub fn with(number: u32, tally: Result<Tally, String>) -> Result<Comparison, Str
     Ok(Comparison {
         number,
         tally,
+        here: layout.started().map(|started| here(started, number)),
         kernel: kernels.words(number),
         note: kernels.note(number),
         nested: nested(&layout),
@@ -148,7 +171,7 @@ pub fn with(number: u32, tally: Result<Tally, String>) -> Result<Comparison, Str
 
 impl Comparison {
     pub fn json(&self) -> Value {
-        let mut value = json!({"number": self.number, "kernel": self.kernel,
+        let mut value = json!({"number": self.number, "here": self.here, "kernel": self.kernel,
             "note": self.note, "nested": self.nested, "kept": self.kept});
         match &self.tally {
             Ok(tally) => {
@@ -194,6 +217,7 @@ impl Comparison {
         Some(Comparison {
             number: count("number")?.try_into().ok()?,
             tally,
+            here: text("here"),
             kernel: text("kernel"),
             note: text("note"),
             nested: nested
@@ -207,9 +231,10 @@ impl Comparison {
     }
 
     pub fn lines(&self) -> Vec<String> {
-        let mut lines = match &self.tally {
-            Ok(tally) => tally.lines(),
-            Err(why) => vec![why.clone()],
+        let mut lines = match (&self.here, &self.tally) {
+            (Some(here), _) => vec![here.clone()],
+            (None, Ok(tally)) => tally.lines(),
+            (None, Err(why)) => vec![why.clone()],
         };
         lines.extend(self.kernel.clone().or_else(|| self.note.clone()));
         if !self.nested.is_empty() {
