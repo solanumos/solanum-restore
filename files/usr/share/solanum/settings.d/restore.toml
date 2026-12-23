@@ -151,7 +151,8 @@ whose = "computer"
 needs = ["/etc/snapper/configs/root"]
 get = ["solanum-restore", "keep", "--json"]
 field = "daily"
-set = ["solanum-restore", "keep", "daily"]
+set = ["solanum-restore", "keep", "--events", "daily"]
+events = true
 
 [[row.choice]]
 value = "0"
@@ -185,7 +186,8 @@ whose = "computer"
 needs = ["/etc/snapper/configs/root"]
 get = ["solanum-restore", "keep", "--json"]
 field = "weekly"
-set = ["solanum-restore", "keep", "weekly"]
+set = ["solanum-restore", "keep", "--events", "weekly"]
+events = true
 
 [[row.choice]]
 value = "0"
@@ -215,7 +217,8 @@ whose = "computer"
 needs = ["/etc/snapper/configs/root"]
 get = ["solanum-restore", "keep", "--json"]
 field = "monthly"
-set = ["solanum-restore", "keep", "monthly"]
+set = ["solanum-restore", "keep", "--events", "monthly"]
+events = true
 
 [[row.choice]]
 value = "0"
