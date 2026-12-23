@@ -146,12 +146,16 @@ fn open(screen: &mut Screen, number: u32, what: &str) {
 
 fn forget(screen: &mut Screen, name: &str) {
     let title = t("The system before you went back", &[]);
-    let line = t(
-        "%s holds the system as it was before you went back. Deleting it frees its room, and can't be undone.",
+    let what = t(
+        "%s holds the system as it was before you went back.",
         &[&name],
     );
+    let frees = t("Deleting it frees its room, and can't be undone.", &[]);
     let delete = t("Delete it", &[]);
-    if screen.confirm(&title, &[&line], &delete).unwrap_or(false) {
+    if screen
+        .confirm(&title, &[&what, &frees], &delete)
+        .unwrap_or(false)
+    {
         let root = privilege::root("restore").verb("delete-old", &[name]);
         follow(screen, root, &t("Deleting %s", &[&name]));
     }
