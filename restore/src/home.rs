@@ -216,7 +216,7 @@ pub fn put_back(number: &str, path: &str, copy: bool) -> Done {
     let mut aside = None;
     if copy {
         let when = points()?.into_iter().find(|point| point.number == number);
-        let when = when.map(|point| label::short(&point.date).replace(':', "."));
+        let when = when.map(|point| label::named(&point.date));
         target = free(
             &target,
             &t("from %s", &[&when.unwrap_or_else(|| number.to_string())]),

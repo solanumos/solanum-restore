@@ -1,3 +1,4 @@
+use solanum_common::clock;
 use solanum_common::words::t;
 
 use crate::list::{Row, Why};
@@ -22,7 +23,8 @@ struct When {
     year: i64,
     month: usize,
     day: i64,
-    time: String,
+    hour: i32,
+    minute: i32,
 }
 
 fn when(date: &str) -> Option<When> {
@@ -31,12 +33,14 @@ fn when(date: &str) -> Option<When> {
     let year = parts.next()?.parse().ok()?;
     let month = parts.next()?.parse().ok()?;
     let day = parts.next()?.parse().ok()?;
-    let time = time.get(..5)?.to_string();
+    let mut time = time.split(':').map(|part| part.parse().ok());
+    let (hour, minute) = (time.next()??, time.next()??);
     (1..=12).contains(&month).then_some(When {
         year,
         month,
         day,
-        time,
+        hour,
+        minute,
     })
 }
 
@@ -51,13 +55,22 @@ fn weekday(when: &When) -> usize {
     days.rem_euclid(7) as usize
 }
 
-pub fn short(date: &str) -> String {
+fn told(date: &str, time: impl Fn(i32, i32) -> String) -> String {
     let Some(when) = when(date) else {
         return date.to_string();
     };
     let month = t(&MONTHS[when.month - 1][..3], &[]);
     let day = t(DAYS[weekday(&when)], &[]);
-    format!("{day} {} {month} {} {}", when.day, when.year, when.time)
+    let time = time(when.hour, when.minute);
+    format!("{day} {} {month} {} {time}", when.day, when.year)
+}
+
+pub fn short(date: &str) -> String {
+    told(date, clock::time)
+}
+
+pub fn named(date: &str) -> String {
+    told(date, |hour, minute| format!("{hour:02}.{minute:02}"))
 }
 
 pub fn day(date: &str) -> String {
