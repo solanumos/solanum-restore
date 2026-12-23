@@ -7,6 +7,7 @@ use solanum_common::words::t;
 use crate::menu::Menu;
 
 const RUNNING: &str = "/proc/sys/kernel/osrelease";
+const TODAY: &str = "/usr/lib/modules";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kernels {
@@ -67,6 +68,26 @@ fn running() -> Option<String> {
     Some(text.trim().to_string())
 }
 
+fn module(folder: &Path) -> Option<String> {
+    let text = fs::read_to_string(folder.join("modules.dep")).ok()?;
+    let mut names = text.lines().filter_map(|line| line.split(':').next());
+    names
+        .find(|name| name.starts_with("kernel/"))
+        .map(str::to_string)
+}
+
+fn another(point: &Path, kernel: &str) -> bool {
+    let (theirs, ours) = (
+        point.join("usr/lib/modules").join(kernel),
+        Path::new(TODAY).join(kernel),
+    );
+    let Some(name) = module(&theirs).filter(|_| ours.exists()) else {
+        return false;
+    };
+    let read = |folder: &Path| fs::read(folder.join(&name)).ok();
+    read(&theirs) != read(&ours)
+}
+
 pub fn check(boot: &Path, point: &Path, started: bool) -> Kernels {
     let mut kernels: Vec<String> = names(boot)
         .iter()
@@ -80,7 +101,7 @@ pub fn check(boot: &Path, point: &Path, started: bool) -> Kernels {
         modules.extend(names(&point.join("lib/modules")));
     }
     let newest = kernels.first().cloned();
-    kernels.retain(|kernel| modules.contains(kernel));
+    kernels.retain(|kernel| modules.contains(kernel) && !another(point, kernel));
     let Some(first) = kernels.first() else {
         return Kernels::Missing;
     };
