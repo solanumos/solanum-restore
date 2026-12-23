@@ -10,28 +10,48 @@ use std::process::ExitCode;
 
 use solanum_common::events::{self, Event, Kind};
 use solanum_common::words::{self, t};
-use solanum_common::{run, tui};
+use solanum_common::{log, print, run, tui};
 
 const OPTIONS: [&str; 7] = [
     "--json", "--events", "--anyway", "--copy", "--tui", "--help", "-h",
 ];
-const USAGE: &str = "usage: solanum-restore [COMMAND] [--json] [--events]
-  (no command)                       open the restore points in Settings
-  --tui                              open them in this terminal
-  list                               every restore point, newest first
-  compare N                          what restoring point N would change
-  take [WORDS]                       take one now, with a few words to know it by
-  back N [--anyway]                  restore the system to point N; it asks first
-  delete N…                          delete restore points
-  delete @-OLD                       delete a system kept by restoring
-  keep [daily N] [weekly N] [monthly N]
-                                     how many of each are kept
-  on, off                            take them by themselves, or not
-  setup                              set them up
-  waiting, restart                   whether a restart is needed, and restart
-  home list                          when files in /home were kept
-  home files N [PATH]                the files kept at N
-  home put-back N [--copy] [--] PATH put one back";
+const PROGRAM: &str = "solanum-restore";
+const HELP: &str = "\
+solanum-restore: the system as it was, to look at and to restore
+
+Usage: solanum-restore [COMMAND]
+
+  (no command)            open the restore points in Settings, or list them
+  --tui                   open them in this terminal
+
+Restore points
+  list                    every one, newest first
+  compare N               what restoring number N would change
+  take [WORDS]            take one now, with a few words to know it by
+  back N                  restore the system to number N; it asks first
+  delete N...             delete them
+  delete @-DATE           delete a system that restoring left behind
+
+Taken by themselves
+  on, off                 one a day, and one around each change of packages
+  keep                    how many of each are kept
+  keep daily 7 weekly 4 monthly 1
+                          keep that many
+  setup                   set restore points up
+
+After restoring
+  waiting                 whether the computer has to restart first
+  restart                 restart it
+
+Your files in /home
+  home list               when they were kept
+  home files N [PATH]     the files kept at N
+  home put-back N PATH    put one back as it was then
+    --copy                put it beside the one that's there now
+
+For other programs
+  --json                  list, compare, keep and waiting as JSON
+  --events                what a change does as it goes, a line of JSON each";
 
 fn split(all: Vec<String>) -> Result<(Vec<String>, Vec<String>), String> {
     let (mut words, mut options, mut ended) = (Vec::new(), Vec::new(), false);
@@ -42,7 +62,7 @@ fn split(all: Vec<String>) -> Result<(Vec<String>, Vec<String>), String> {
             ended = true;
         } else if arg.starts_with('-') && arg.len() > 1 {
             if !OPTIONS.contains(&arg.as_str()) {
-                return Err(t("solanum-restore has no option %s", &[&arg]));
+                return Err(arg);
             }
             options.push(arg);
         } else {
@@ -52,8 +72,8 @@ fn split(all: Vec<String>) -> Result<(Vec<String>, Vec<String>), String> {
     Ok((words, options))
 }
 
-fn usage() -> ExitCode {
-    eprintln!("{}", t(USAGE, &[]));
+fn misused(words: &[&str]) -> ExitCode {
+    print::misused(PROGRAM, &t(HELP, &[]), words);
     ExitCode::from(2)
 }
 
@@ -74,17 +94,15 @@ fn none() -> show::Done {
 }
 
 fn main() -> ExitCode {
-    words::start("solanum-restore");
+    log::start(PROGRAM);
+    words::start(PROGRAM);
     let (args, options) = match split(env::args().skip(1).collect()) {
         Ok(split) => split,
-        Err(why) => {
-            eprintln!("solanum-restore: {why}");
-            return usage();
-        }
+        Err(option) => return misused(&[&option]),
     };
     let has = |name: &str| options.iter().any(|option| option == name);
     if has("--help") || has("-h") {
-        println!("{}", t(USAGE, &[]));
+        print::help(&t(HELP, &[]));
         return ExitCode::SUCCESS;
     }
     let (json, events) = (has("--json"), has("--events"));
@@ -94,7 +112,7 @@ fn main() -> ExitCode {
     let putting = words.get(..2) == Some(&["home", "put-back"][..]);
     let alone = words.is_empty() && options.len() == 1;
     if (anyway && words.first() != Some(&"back")) || (copy && !putting) || (tui && !alone) {
-        return usage();
+        return misused(&words);
     }
     let done = match words.as_slice() {
         [] if tui => page::run(),
@@ -108,7 +126,7 @@ fn main() -> ExitCode {
         ["keep"] => show::kept(json),
         ["keep", counts @ ..] => match act::counts(counts) {
             Some(asked) => act::keep(asked, events),
-            None => return usage(),
+            None => return misused(&words),
         },
         [on @ ("on" | "off")] => act::helper("switch", &[on], events),
         ["setup"] => act::helper("setup", &[], events),
@@ -120,7 +138,7 @@ fn main() -> ExitCode {
         ["home", "put-back", number, path] => home::put_back(number, path, copy),
         ["bar"] => tell::bar(),
         ["notice"] => tell::notice(),
-        _ => return usage(),
+        _ => return misused(&words),
     };
     match done {
         Ok(code) => code,
