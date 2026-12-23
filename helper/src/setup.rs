@@ -305,7 +305,7 @@ pub fn setup(call: &Call) -> Done {
         Err(busy) => return Err(busy.to_string().into()),
     };
     let layout = Layout::read()?;
-    layout::starts()?;
+    layout::starts(&layout)?;
     if let Some(number) = layout::restart_first() {
         return Err(work::restart_first(number).into());
     }

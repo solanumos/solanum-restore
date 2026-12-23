@@ -3,8 +3,11 @@ use std::io;
 
 use solanum_common::words::t;
 
+use crate::menu::Menu;
+
 pub const NAME: &str = "@";
 pub const FLAG: &str = "/run/solanum/restore-point";
+const POINTS: &str = "@snapshots/";
 
 #[derive(Clone, Debug)]
 pub struct Mount {
@@ -22,6 +25,7 @@ pub struct Layout {
     pub logs_apart: bool,
     pub home_apart: bool,
     pub snapshots_apart: bool,
+    pub fixed: bool,
 }
 
 fn unescape(field: &str) -> String {
@@ -68,6 +72,12 @@ pub fn at<'a>(mounts: &'a [Mount], target: &str) -> Option<&'a Mount> {
     mounts.iter().rev().find(|mount| mount.target == target)
 }
 
+fn fixed() -> bool {
+    let root = c"/";
+    let written = unsafe { libc::access(root.as_ptr(), libc::W_OK) } == 0;
+    !written && io::Error::last_os_error().raw_os_error() == Some(libc::EROFS)
+}
+
 impl Layout {
     pub fn read() -> Result<Layout, String> {
         let mounts = mounts().map_err(|error| t("Can't read the mounts: %s", &[&error]))?;
@@ -85,11 +95,17 @@ impl Layout {
             logs_apart: at(&mounts, "/var/log").is_some(),
             home_apart: btrfs("/home"),
             snapshots_apart: btrfs("/.snapshots"),
+            fixed: fixed(),
         })
     }
 
     pub fn pending(&self) -> bool {
         self.running.starts_with("@-")
+    }
+
+    pub fn started(&self) -> Option<u32> {
+        let number = self.running.strip_prefix(POINTS)?.strip_suffix("/snapshot");
+        crate::number(number?).filter(|_| self.fixed)
     }
 }
 
@@ -107,11 +123,25 @@ pub fn fstab_root() -> Option<(String, String)> {
     fstab_roots().into_iter().next()
 }
 
-fn ours(option: &str) -> bool {
+pub fn ours(option: &str) -> bool {
     option == "subvol=@" || option == "subvol=/@"
 }
 
-pub fn starts() -> Result<(), String> {
+fn root_flags(line: &str) -> impl Iterator<Item = &str> {
+    line.split_whitespace()
+        .filter_map(|word| word.trim_matches('"').strip_prefix("rootflags="))
+        .flat_map(|flags| flags.trim_matches('"').split(','))
+}
+
+pub fn subvolume(line: &str) -> Option<String> {
+    let flags = root_flags(line).map(|flag| flag.trim_matches('"'));
+    flags
+        .filter(|flag| flag.starts_with("subvol="))
+        .last()
+        .map(str::to_string)
+}
+
+pub fn starts(layout: &Layout) -> Result<(), String> {
     let roots = fstab_roots();
     if roots.is_empty() {
         return Err(t("/etc/fstab has no line for /", &[]));
@@ -130,12 +160,17 @@ pub fn starts() -> Result<(), String> {
             return Err(t("/etc/fstab doesn't start / from subvol=@", &[]));
         }
     }
+    if layout.started().is_some() {
+        return match Menu::read()?.starts_ours() {
+            true => Ok(()),
+            false => Err(t(
+                "GRUB's menu doesn't start / from subvol=@, so going back wouldn't change what starts",
+                &[],
+            )),
+        };
+    }
     let line = fs::read_to_string("/proc/cmdline").unwrap_or_default();
-    let flags = line
-        .split_whitespace()
-        .filter_map(|word| word.trim_matches('"').strip_prefix("rootflags="))
-        .flat_map(|flags| flags.trim_matches('"').split(','));
-    for flag in flags {
+    for flag in root_flags(&line) {
         if flag.starts_with("subvolid=") {
             return Err(t(
                 "The kernel's command line starts / by subvolid=, so going back wouldn't change what starts",

@@ -27,7 +27,8 @@ pub fn back(call: &Call, anyway: bool) -> Done {
     let _held = work::changing()?;
     work::configured()?;
     let layout = Layout::read()?;
-    layout::starts()?;
+    let started = layout.started().is_some();
+    layout::starts(&layout)?;
     let point = swap::point(number);
     if !top::subvolume(&point) {
         return Err(t("There's no restore point %d", &[&number]).into());
@@ -55,15 +56,18 @@ pub fn back(call: &Call, anyway: bool) -> Done {
             };
         }
         let root = top.join(layout::NAME);
-        if !top::subvolume(&root) || top::id(&root).ok() != Some(running) {
-            return Err(match layout::restart_first() {
+        let old = top::subvolume(&root).then(|| top::id(&root).ok()).flatten();
+        let waits = layout::restart_first();
+        let ours = |old: &u64| *old == running || started && waits.is_none();
+        let Some(old) = old.filter(ours) else {
+            return Err(match waits {
                 Some(number) => work::restart_first(number),
                 None => t(
                     "The system isn't running from @, so nothing was changed",
                     &[],
                 ),
             });
-        }
+        };
         let nested = top::nested(top, layout::NAME);
         if !nested.is_empty() {
             let names = nested.join(", ");
@@ -72,9 +76,13 @@ pub fn back(call: &Call, anyway: bool) -> Done {
                 &t("These stay with the old system: %s", &[&names]),
             );
         }
-        swap::go(top, number, running).map(Some)
+        swap::go(top, number, old, running).map(Some)
     })?;
     let mut words = t("Restart now to use restore point %d.", &[&number]);
+    if started {
+        let nothing = t("Choose nothing in the boot menu this time.", &[]);
+        words = format!("{words} {nothing}");
+    }
     if let Some(note) = layout::kernel_note() {
         words = format!("{words} {note}");
     }
