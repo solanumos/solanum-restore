@@ -216,6 +216,14 @@ pub fn back(text: &str, anyway: bool, events: bool) -> Done {
         lines.push(match risk {
             Some(risk) => t(
                 "This is crucial: %s Restoring it anyway means you accept that risk.",
+pub fn going(number: u32, anyway: bool) -> Root {
+    let (root, number) = (privilege::root("restore"), number.to_string());
+    match anyway {
+        true => root.verb("anyway", &[&number]),
+        false => root.action("back").verb("to", &[&number]),
+    }
+}
+
                 &[&risk],
             ),
             None => t(
@@ -231,11 +239,5 @@ pub fn back(text: &str, anyway: bool, events: bool) -> Done {
     if typed(&lines, &ask, events).trim() != number.to_string() {
         return Ok(unchanged(events));
     }
-    let verb = if anyway || risk.is_some() {
-        "anyway"
-    } else {
-        "to"
-    };
-    let root = privilege::root("restore").action("back");
-    run(root.verb(verb, &[&number.to_string()]), events)
+    run(going(number, anyway || risk.is_some()), events)
 }
