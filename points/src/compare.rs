@@ -6,6 +6,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 use solanum_common::words::t;
 
+use crate::accounts;
 use crate::kernel::Kernels;
 use crate::layout::{Layout, NAME};
 use crate::list::{ROOT, snapper};
@@ -87,6 +88,7 @@ pub struct Comparison {
     pub here: Option<String>,
     pub kernel: Option<String>,
     pub note: Option<String>,
+    pub accounts: Vec<String>,
     pub nested: Vec<String>,
     pub kept: String,
 }
@@ -164,6 +166,10 @@ pub fn with(number: u32, tally: Result<Tally, String>) -> Result<Comparison, Str
         here: layout.started().map(|started| here(started, number)),
         kernel: kernels.words(number),
         note: kernels.note(number),
+        accounts: match layout.home_apart && layout.started().is_none() {
+            true => accounts::changed(&swap::point(number)),
+            false => Vec::new(),
+        },
         nested: nested(&layout),
         kept: kept(&layout),
     })
@@ -172,7 +178,7 @@ pub fn with(number: u32, tally: Result<Tally, String>) -> Result<Comparison, Str
 impl Comparison {
     pub fn json(&self) -> Value {
         let mut value = json!({"number": self.number, "here": self.here, "kernel": self.kernel,
-            "note": self.note, "nested": self.nested, "kept": self.kept});
+            "note": self.note, "accounts": self.accounts, "nested": self.nested, "kept": self.kept});
         match &self.tally {
             Ok(tally) => {
                 let folders: Vec<Value> = tally
@@ -213,19 +219,19 @@ impl Comparison {
                     .collect(),
             }),
         };
-        let nested = value.get("nested").and_then(Value::as_array);
+        let names = |key: &str| {
+            let names = value.get(key).and_then(Value::as_array);
+            let names = names.into_iter().flatten().filter_map(Value::as_str);
+            names.map(str::to_string).collect()
+        };
         Some(Comparison {
             number: count("number")?.try_into().ok()?,
             tally,
             here: text("here"),
             kernel: text("kernel"),
             note: text("note"),
-            nested: nested
-                .map(|names| {
-                    let names = names.iter().filter_map(Value::as_str);
-                    names.map(str::to_string).collect()
-                })
-                .unwrap_or_default(),
+            accounts: names("accounts"),
+            nested: names("nested"),
             kept: text("kept")?,
         })
     }
@@ -237,6 +243,7 @@ impl Comparison {
             (None, Err(why)) => vec![why.clone()],
         };
         lines.extend(self.kernel.clone().or_else(|| self.note.clone()));
+        lines.extend(self.accounts.iter().cloned());
         if !self.nested.is_empty() {
             lines.push(t(
                 "These folders are subvolumes, so they stay with the old system and are empty in the restored one: %s",
