@@ -232,14 +232,23 @@ pub fn keep(call: &Call) -> Done {
 
 const FULL: f64 = 0.85;
 const NEWEST: usize = 3;
+const WORTH: u64 = 100_000_000;
 
-fn used() -> Option<f64> {
+struct Space {
+    free: u64,
+    whole: u64,
+}
+
+fn space() -> Option<Space> {
     let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
     let root = c"/";
     if unsafe { libc::statvfs(root.as_ptr(), &mut stat) } != 0 || stat.f_blocks == 0 {
         return None;
     }
-    Some(1.0 - stat.f_bavail as f64 / stat.f_blocks as f64)
+    Some(Space {
+        free: stat.f_bavail * stat.f_frsize,
+        whole: stat.f_blocks * stat.f_frsize,
+    })
 }
 
 pub fn trim() {
@@ -259,10 +268,10 @@ pub fn trim() {
     }
     units.truncate(units.len().saturating_sub(NEWEST));
     for unit in units {
-        let Some(before) = used() else {
+        let Some(before) = space() else {
             return;
         };
-        if before < FULL {
+        if 1.0 - (before.free as f64 / before.whole as f64) < FULL {
             return;
         }
         let numbers: Vec<String> = unit.iter().map(u32::to_string).collect();
@@ -278,7 +287,8 @@ pub fn trim() {
                 &[&numbers.join(", ")],
             ),
         );
-        if !used().is_some_and(|after| before - after >= 0.01) {
+        let worth = WORTH.min(before.whole / 100);
+        if space().is_none_or(|after| after.free < before.free + worth) {
             let kept = "That freed no room, since other files fill the disk, so the other automatic restore points stay";
             say(Kind::Note, &t(kept, &[]));
             return;
