@@ -127,10 +127,27 @@ pub fn counts(words: &[&str]) -> Option<[Option<String>; 3]> {
     Some(asked)
 }
 
+fn none(events: bool) -> bool {
+    let ask = t(
+        "Keep no automatic restore points? The daily, weekly and monthly ones there are get deleted, and that can't be undone. The ones around updates stay.",
+        &[],
+    );
+    if events {
+        let yes = t("Keep none", &[]);
+        return events::ask(&Event::new(Kind::Choose, &ask).with(&[&yes])) == Answer::Given(yes);
+    }
+    let how = t(
+        "To keep none, type 0 and press Enter. Anything else leaves it as it is.",
+        &[],
+    );
+    typed(&[ask], &how, events).trim() == "0"
+}
+
 pub fn keep(asked: [Option<String>; 3], events: bool) -> Done {
-    let now = match asked.iter().all(Option::is_some) {
-        true => [None; 3],
-        false => list::kept()?.counts,
+    let now = match (list::kept(), asked.iter().all(Option::is_some)) {
+        (Ok(kept), _) => kept.counts,
+        (Err(_), true) => [None; 3],
+        (Err(why), false) => return Err(why),
     };
     let mut args = Vec::new();
     for ((name, asked), now) in COUNTS.into_iter().zip(asked).zip(now) {
@@ -144,6 +161,14 @@ pub fn keep(asked: [Option<String>; 3], events: bool) -> Done {
             })?;
         args.push(name.to_string());
         args.push(count);
+    }
+    let ends = args
+        .iter()
+        .skip(1)
+        .step_by(2)
+        .all(|count| count.parse() == Ok(0));
+    if ends && now != [Some(0); 3] && !none(events) {
+        return Ok(unchanged(events));
     }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     helper("keep", &args, events)
@@ -191,6 +216,14 @@ fn unchanged(events: bool) -> ExitCode {
     ExitCode::FAILURE
 }
 
+pub fn going(number: u32, anyway: bool) -> Root {
+    let (root, number) = (privilege::root("restore"), number.to_string());
+    match anyway {
+        true => root.verb("anyway", &[&number]),
+        false => root.action("back").verb("to", &[&number]),
+    }
+}
+
 pub fn back(text: &str, anyway: bool, events: bool) -> Done {
     let number = show::number(text)?;
     compare::exists(number)?;
@@ -231,11 +264,5 @@ pub fn back(text: &str, anyway: bool, events: bool) -> Done {
     if typed(&lines, &ask, events).trim() != number.to_string() {
         return Ok(unchanged(events));
     }
-    let verb = if anyway || risk.is_some() {
-        "anyway"
-    } else {
-        "to"
-    };
-    let root = privilege::root("restore").action("back");
-    run(root.verb(verb, &[&number.to_string()]), events)
+    run(going(number, anyway || risk.is_some()), events)
 }

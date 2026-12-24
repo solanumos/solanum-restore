@@ -109,10 +109,8 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
         screen.notice(&t("Nothing changed", &[]));
         return;
     }
-    let verb = if risk.is_some() { "anyway" } else { "to" };
     let title = t("Restoring the system to point %d", &[&number]);
-    let root = privilege::root("restore").action("back");
-    follow(screen, root.verb(verb, &[&number.to_string()]), &title);
+    follow(screen, act::going(number, risk.is_some()), &title);
 }
 
 fn open(screen: &mut Screen, number: u32, what: &str) {
