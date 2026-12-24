@@ -1,5 +1,5 @@
 [Unit]
-Description=Say a restart is needed to use the restore point gone back to
+Description=Say which restore point the computer runs from, or that a restart is needed
 PartOf=graphical-session.target
 After=graphical-session.target
 

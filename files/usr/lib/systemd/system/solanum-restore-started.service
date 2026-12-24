@@ -1,0 +1,11 @@
+[Unit]
+Description=Say at the text login that the computer runs from a restore point
+ConditionPathIsReadWrite=!/
+ConditionPathIsMountPoint=/.snapshots
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'mkdir -p /run/issue.d && solanum-restore started >/run/issue.d/solanum-restore.issue'
+
+[Install]
+WantedBy=multi-user.target

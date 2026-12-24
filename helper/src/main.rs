@@ -40,7 +40,13 @@ fn main() -> ExitCode {
             ),
         )
         .verb("anyway", NUMBER, |call| back::back(call, true))
-        .action("back")
+        .describe(
+            &t("Go back to a restore point that may not start", &[]),
+            &t(
+                "Going back to a restore point that may not start needs an administrator",
+                &[],
+            ),
+        )
         .verb("compare", NUMBER, work::compare)
         .action("back")
         .verb("delete", NUMBER, work::delete)

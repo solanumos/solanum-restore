@@ -9,9 +9,10 @@ use std::process::ExitCode;
 use restore_points::label;
 use restore_points::list::{self, HOME, Point};
 use serde_json::json;
-use solanum_common::paths;
+use solanum_common::events::clean;
 use solanum_common::run::Limit;
 use solanum_common::words::t;
+use solanum_common::{paths, print};
 
 use crate::show::{self, Done};
 
@@ -58,7 +59,9 @@ fn inside(home: &Path, text: &str) -> Result<PathBuf, String> {
         return Ok(PathBuf::new());
     }
     let mut path = PathBuf::from(text);
-    if path.is_relative() {
+    if let Ok(rest) = path.strip_prefix("~") {
+        path = home.join(rest);
+    } else if path.is_relative() {
         let here = env::current_dir()
             .map_err(|error| t("Can't tell which folder you are in: %s", &[&error]))?;
         path = here.join(path);
@@ -144,12 +147,20 @@ pub fn files(number: &str, path: &str, json: bool) -> Done {
         .collect();
     all.sort_by_key(|(name, kind, _, _)| (*kind != "dir", name.to_lowercase()));
     for (name, kind, size, time) in &all {
-        match json {
-            true => println!(
+        match (json, print::lit()) {
+            (true, _) => println!(
                 "{}",
                 json!({"name": name, "kind": kind, "size": size, "time": time})
             ),
-            false => println!("{kind:<4} {size:>12} {time}  {name}"),
+            (false, false) => println!("{kind:<4} {size:>12} {time}  {name}"),
+            (false, true) => {
+                let (size, end) = match *kind {
+                    "dir" => (String::new(), "/"),
+                    _ => (print::size(*size), ""),
+                };
+                let (time, name) = (label::short(time), clean(name));
+                println!("{size:>10}  {time}  {name}{end}");
+            }
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -207,7 +218,7 @@ pub fn put_back(number: &str, path: &str, copy: bool) -> Done {
     let mut aside = None;
     if copy {
         let when = points()?.into_iter().find(|point| point.number == number);
-        let when = when.map(|point| label::short(&point.date).replace(':', "."));
+        let when = when.map(|point| label::named(&point.date));
         target = free(
             &target,
             &t("from %s", &[&when.unwrap_or_else(|| number.to_string())]),

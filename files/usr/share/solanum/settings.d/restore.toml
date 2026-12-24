@@ -1,0 +1,270 @@
+[[list]]
+name = "restore.waiting"
+page = "restore"
+section = "Restore points"
+after = "heading"
+label = "First"
+help = "Restore points can't be used until this is done"
+hide = true
+get = ["solanum-restore", "waiting", "--json"]
+
+[list.item]
+id = "id"
+label = "label"
+
+[[list.action]]
+name = "restart"
+label = "Restart now"
+only = "id=restart"
+asks = "sure"
+question = "%s. Restart the computer now? Save your work first"
+run = ["solanum-restore", "{id}"]
+
+[[list.action]]
+name = "setup"
+label = "Set up"
+only = "id=setup"
+run = ["solanum-restore", "{id}", "--events"]
+events = true
+
+[[list]]
+name = "restore.started"
+page = "restore"
+section = "Restore points"
+after = "heading"
+label = "You started from a restore point"
+help = "The system is as it was then, and can't be changed. Restore it for good, and it's your system from the next start on"
+hide = true
+get = ["solanum-restore", "started", "--json"]
+
+[list.item]
+id = "id"
+label = "label"
+detail = "when"
+
+[[list.action]]
+name = "back"
+label = "Restore it for good"
+run = ["solanum-restore", "back", "{id}", "--events"]
+events = true
+
+[[row]]
+name = "restore.on"
+page = "restore"
+section = "Restore points"
+label = "Take restore points"
+help = "One a day, and one before and after each change of packages. Turned off, the ones there stay"
+keywords = ["snapshot", "automatic", "daily", "timeline"]
+kind = "toggle"
+whose = "computer"
+needs = ["/etc/snapper/configs/root"]
+get = ["solanum-restore", "keep", "--json"]
+field = "on"
+
+[[row.choice]]
+value = "yes"
+run = ["solanum-restore", "on"]
+
+[[row.choice]]
+value = "no"
+run = ["solanum-restore", "off"]
+
+[[list]]
+name = "restore.points"
+page = "restore"
+section = "Restore points"
+label = "Your restore points"
+help = "The system as it was: before each update, once a day, and whenever you take one. What changed says whether /home goes back too"
+keywords = ["snapshot", "snapper", "undo", "go back", "rollback", "before the update", "broken", "revert"]
+empty = "None yet. One is taken before every update, and one every day"
+get = ["solanum-restore", "list", "--json"]
+at = "points"
+
+[list.item]
+id = "number"
+label = "label"
+detail = "when"
+value = "number"
+
+[[list.action]]
+name = "compare"
+label = "What changed"
+run = ["solanum-restore", "compare", "{id}", "--events"]
+events = true
+
+[[list.action]]
+name = "back"
+label = "Restore this point"
+run = ["solanum-restore", "back", "{id}", "--events"]
+events = true
+
+[[list.action]]
+name = "delete"
+label = "Delete"
+asks = "sure"
+question = "Delete \"%s\" from %s? It can't be undone"
+run = ["solanum-restore", "delete", "{id}", "--events"]
+events = true
+
+[[list.action]]
+name = "take"
+label = "Take one now"
+whole = true
+asks = "text"
+question = "What will you know it by? A few words, such as Before the new driver. They can stay empty"
+run = ["solanum-restore", "take", "--events", "--", "{text}"]
+events = true
+
+[[list]]
+name = "restore.old"
+page = "restore"
+section = "Restore points"
+label = "Old systems"
+help = "Going back keeps the system you left, in case you want something from it. It takes room on the disk until you delete it"
+keywords = ["old system", "space"]
+hide = true
+get = ["solanum-restore", "list", "--json"]
+at = "old_systems"
+
+[list.item]
+id = "name"
+label = "label"
+detail = "when"
+
+[[list.action]]
+name = "delete"
+label = "Delete"
+asks = "sure"
+question = "Delete \"%s\" from %s? It frees its room, and can't be undone"
+run = ["solanum-restore", "delete", "{id}", "--events"]
+events = true
+
+[[row]]
+name = "restore.daily"
+page = "restore"
+section = "How many are kept"
+label = "Daily ones kept"
+help = "The oldest goes first. The ones around updates are counted apart: the last 10 stay"
+keywords = ["days", "how many", "snapshot"]
+kind = "choice"
+whose = "computer"
+needs = ["/etc/snapper/configs/root"]
+get = ["solanum-restore", "keep", "--json"]
+field = "daily"
+set = ["solanum-restore", "keep", "--events", "daily"]
+events = true
+
+[[row.choice]]
+value = "0"
+label = "None"
+
+[[row.choice]]
+value = "3"
+label = "3"
+
+[[row.choice]]
+value = "7"
+label = "7"
+
+[[row.choice]]
+value = "14"
+label = "14"
+
+[[row.choice]]
+value = "30"
+label = "30"
+
+[[row]]
+name = "restore.weekly"
+page = "restore"
+section = "How many are kept"
+label = "Weekly ones kept"
+help = "One from each of the last weeks, beside the daily ones"
+keywords = ["weeks", "how many", "snapshot"]
+kind = "choice"
+whose = "computer"
+needs = ["/etc/snapper/configs/root"]
+get = ["solanum-restore", "keep", "--json"]
+field = "weekly"
+set = ["solanum-restore", "keep", "--events", "weekly"]
+events = true
+
+[[row.choice]]
+value = "0"
+label = "None"
+
+[[row.choice]]
+value = "2"
+label = "2"
+
+[[row.choice]]
+value = "4"
+label = "4"
+
+[[row.choice]]
+value = "8"
+label = "8"
+
+[[row]]
+name = "restore.monthly"
+page = "restore"
+section = "How many are kept"
+label = "Monthly ones kept"
+help = "The longer a point is kept, the more room it takes on the disk"
+keywords = ["months", "how many", "snapshot"]
+kind = "choice"
+whose = "computer"
+needs = ["/etc/snapper/configs/root"]
+get = ["solanum-restore", "keep", "--json"]
+field = "monthly"
+set = ["solanum-restore", "keep", "--events", "monthly"]
+events = true
+
+[[row.choice]]
+value = "0"
+label = "None"
+
+[[row.choice]]
+value = "1"
+label = "1"
+
+[[row.choice]]
+value = "3"
+label = "3"
+
+[[row.choice]]
+value = "6"
+label = "6"
+
+[[row.choice]]
+value = "12"
+label = "12"
+
+[[list]]
+name = "restore.home"
+page = "backups"
+section = "File history"
+label = "Your home folder, hour by hour"
+help = "One every hour for a day, then one a day for a week, on this disk. For a file you changed or deleted by mistake"
+keywords = ["deleted file", "old version", "snapshot", "undelete", "lost file", "history"]
+empty = "None yet. The first one comes within the hour"
+needs = ["/etc/snapper/configs/home"]
+get = ["solanum-restore", "home", "list", "--json"]
+
+[list.item]
+id = "number"
+label = "date"
+
+[[list.action]]
+name = "put-back"
+label = "Put a file back"
+asks = "text"
+question = "Which file or folder should be as it was on %s? Such as ~/Documents/letter.odt. What's there now stays beside it"
+run = ["solanum-restore", "home", "put-back", "{id}", "--", "{text}"]
+
+[[list.action]]
+name = "copy"
+label = "Put a copy beside it"
+asks = "text"
+question = "Which file or folder do you want a copy of, as it was on %s? Such as ~/Documents/letter.odt"
+run = ["solanum-restore", "home", "put-back", "{id}", "--copy", "--", "{text}"]

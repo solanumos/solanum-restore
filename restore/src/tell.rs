@@ -20,12 +20,23 @@ pub fn bar() -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
+fn told() -> Option<Notice> {
+    let app = t("Restore points", &[]);
+    if let Some(words) = show::restart() {
+        return Some(Notice::new(&app, &words, ""));
+    }
+    let body = t(
+        "It's the system as it was then, and can't be changed. Settings › Restore points makes it your system for good.",
+        &[],
+    );
+    show::started_words().map(|words| Notice::new(&app, &words, &body).seconds(0))
+}
+
 pub fn notice() -> Done {
-    let Some(words) = show::restart() else {
+    let Some(notice) = told() else {
         return Ok(ExitCode::SUCCESS);
     };
     let bus = Bus::session().map_err(|error| t("Can't reach the session bus: %s", &[&error]))?;
-    let notice = Notice::new(&t("Restore points", &[]), &words, "");
     Dunst::new(&bus)
         .notify(&notice)
         .map_err(|error| t("Can't show the notice: %s", &[&error]))?;

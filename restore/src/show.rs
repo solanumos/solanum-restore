@@ -7,7 +7,9 @@ use restore_points::list::{self, ROOT, Row};
 use restore_points::old::{self, Old};
 use serde_json::json;
 use solanum_common::events::{self, Event, Kind};
+use solanum_common::print;
 use solanum_common::privilege::{self, DISMISSED, NOT_ALLOWED};
+use solanum_common::status::Status;
 use solanum_common::words::t;
 
 pub type Done = Result<ExitCode, String>;
@@ -16,17 +18,70 @@ pub fn number(text: &str) -> Result<u32, String> {
     restore_points::number(text).ok_or_else(|| t("%s isn't a restore point's number", &[&text]))
 }
 
+fn unset() -> String {
+    t(
+        "Restore points aren't set up. solanum-restore setup sets them up, or says why it can't.",
+        &[],
+    )
+}
+
 pub fn rows() -> Result<Vec<Row>, String> {
     Layout::read()?;
     if !list::configured(ROOT) {
-        return Err(t(
-            "Restore points aren't set up. solanum-restore setup sets them up, or says why it can't.",
-            &[],
-        ));
+        return Err(unset());
     }
     let mut rows = list::rows(&list::points(ROOT)?);
     rows.reverse();
     Ok(rows)
+}
+
+pub fn kept(json: bool) -> Done {
+    if !list::configured(ROOT) {
+        return Err(unset());
+    }
+    let kept = list::kept()?;
+    let [daily, weekly, monthly] = kept.counts;
+    if json {
+        println!(
+            "{}",
+            json!({"on": kept.on, "daily": daily, "weekly": weekly, "monthly": monthly})
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let on = match kept.on {
+        true => t("Restore points are on", &[]),
+        false => t("Restore points are off", &[]),
+    };
+    println!("{on}");
+    let shown =
+        |count: Option<u32>| count.map_or_else(|| t("unknown", &[]), |count| count.to_string());
+    println!(
+        "{}",
+        t(
+            "Automatic ones kept: %s daily, %s weekly and %s monthly",
+            &[&shown(daily), &shown(weekly), &shown(monthly)]
+        )
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn waiting(json: bool) -> Done {
+    let unset = Layout::read().is_ok() && !list::configured(ROOT);
+    let found = match restart() {
+        Some(words) => Some(("restart", words)),
+        None if unset => Some(("setup", t("Restore points aren't set up yet", &[]))),
+        None => None,
+    };
+    if json {
+        let all: Vec<_> = found
+            .iter()
+            .map(|(id, label)| json!({"id": id, "label": label}))
+            .collect();
+        println!("{}", json!(all));
+    } else if let Some((_, words)) = found {
+        println!("{words}");
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 pub fn restart() -> Option<String> {
@@ -42,10 +97,64 @@ pub fn restart() -> Option<String> {
     })
 }
 
-pub fn old_line(old: &Old) -> String {
+pub fn started() -> Option<u32> {
+    let number = Layout::read().ok()?.started()?;
+    layout::restart_first().is_none().then_some(number)
+}
+
+pub fn started_row() -> Option<(u32, Option<Row>)> {
+    let number = started()?;
+    let mut points = list::points(ROOT).unwrap_or_default();
+    points.retain(|point| point.number == number);
+    Some((number, list::rows(&points).pop()))
+}
+
+pub fn started_words() -> Option<String> {
+    let (number, row) = started_row()?;
+    Some(match row {
+        Some(row) => t(
+            "You started from restore point %d, of %s",
+            &[&number, &label::short(&row.date)],
+        ),
+        None => t("You started from restore point %d", &[&number]),
+    })
+}
+
+fn started_line() -> Option<String> {
+    let back = t(
+        "It can't be changed. solanum-restore back makes it your system for good",
+        &[],
+    );
+    started_words().map(|words| format!("{words}. {back}"))
+}
+
+pub fn here(json: bool) -> Done {
+    if !json {
+        started_line().iter().for_each(|line| println!("{line}"));
+        return Ok(ExitCode::SUCCESS);
+    }
+    let all: Vec<_> = started_row()
+        .iter()
+        .map(|(number, row)| {
+            let words = row.as_ref().map(Row::label);
+            let when = row.as_ref().map(|row| label::short(&row.date));
+            let words = words.unwrap_or_else(|| t("Restore point %d", &[number]));
+            json!({"id": number, "label": words, "when": when})
+        })
+        .collect();
+    println!("{}", json!(all));
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn digits(rows: &[Row]) -> usize {
+    let numbers = rows.iter().map(|row| row.number.to_string().len());
+    numbers.max().unwrap_or(1)
+}
+
+pub fn old_line(old: &Old, digits: usize) -> String {
     let before = t("The system before you went back", &[]);
     let date = label::short(&old.date);
-    format!("{:>5}  {date}  {before}: {}", "", old.name)
+    format!("{:>digits$}  {date}  {before}: {}", "", old.name)
 }
 
 pub fn list(json: bool) -> Done {
@@ -59,12 +168,16 @@ pub fn list(json: bool) -> Done {
             .iter()
             .map(|row| {
                 json!({"number": row.number, "after": row.after, "date": row.date,
-                    "kind": row.why.word(), "label": row.label(), "packages": row.packages})
+                    "when": label::short(&row.date), "kind": row.why.word(),
+                    "label": row.label(), "packages": row.packages})
             })
             .collect();
         let olds: Vec<_> = olds
             .iter()
-            .map(|old| json!({"name": old.name, "date": old.date, "label": before}))
+            .map(|old| {
+                json!({"name": old.name, "date": old.date,
+                    "when": label::short(&old.date), "label": before})
+            })
             .collect();
         let restarts = restart.is_some();
         println!(
@@ -74,16 +187,23 @@ pub fn list(json: bool) -> Done {
         return Ok(ExitCode::SUCCESS);
     }
     if let Some(words) = restart {
-        println!("{words}");
+        match print::lit() {
+            true => print::marked(Status::Warn, &words),
+            false => println!("{words}"),
+        }
+    }
+    if let Some(line) = started_line() {
+        println!("{line}");
     }
     if rows.is_empty() {
         println!("{}", t("There are no restore points yet", &[]));
     }
+    let digits = digits(&rows);
     for row in &rows {
-        println!("{}", row.line());
+        println!("{}", row.line(digits));
     }
     for old in olds.iter().rev() {
-        println!("{}", old_line(old));
+        println!("{}", old_line(old, digits));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -161,7 +281,7 @@ pub fn compare(text: &str, json: bool, events: bool) -> Done {
         }
         events::send(&Event::new(Kind::Done, &t("Compared", &[])));
     } else {
-        seen.lines().iter().for_each(|line| println!("{line}"));
+        seen.lines().iter().for_each(|line| print::line(0, line));
     }
     Ok(code)
 }

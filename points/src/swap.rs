@@ -7,8 +7,9 @@ use solanum_common::fs as files;
 use solanum_common::run::Limit;
 use solanum_common::words::t;
 
-use crate::kernel;
+use crate::kernel::{self, Kernels};
 use crate::layout::{FLAG, Layout, NAME};
+use crate::menu;
 use crate::top;
 
 pub const STAGING: &str = "@-going-back";
@@ -97,12 +98,26 @@ fn pause() {
     }
 }
 
-fn kernel_words(number: u32) -> Option<String> {
-    let layout = Layout::read().ok()?;
-    if !layout.boot_apart {
-        return None;
+pub fn kernels(layout: &Layout, number: u32) -> Kernels {
+    let started = layout.started().is_some();
+    match layout.boot_apart {
+        true => kernel::check(Path::new("/boot"), &point(number), started),
+        false => Kernels::Fine,
     }
-    kernel::check(Path::new("/boot"), &point(number)).words(number)
+}
+
+fn kernel_words(number: u32) -> Option<String> {
+    let kernels = kernels(&Layout::read().ok()?, number);
+    let Kernels::Other(kernel) = &kernels else {
+        return kernels.words(number);
+    };
+    let why = menu::start(kernel).err()?;
+    say(Kind::Warn, &why);
+    Kernels::Older(kernel.clone()).words(number)
+}
+
+fn waits(top: &Path, running: u64) -> bool {
+    !top::id(&top.join(NAME)).is_ok_and(|id| id == running)
 }
 
 fn finish(top: &Path, journal: &Journal, running: u64) -> Result<(), String> {
@@ -113,9 +128,10 @@ fn finish(top: &Path, journal: &Journal, running: u64) -> Result<(), String> {
             &top.join(NAME).to_string_lossy(),
         ])?;
     }
-    if running == journal.old {
+    let kernel = kernel_words(journal.number);
+    if waits(top, running) {
         let mut text = format!("{}\n", journal.number);
-        if let Some(words) = kernel_words(journal.number) {
+        if let Some(words) = kernel {
             text.push_str(&format!("{words}\n"));
         }
         let flag = Path::new(FLAG);
@@ -173,7 +189,7 @@ pub fn recover(top: &Path, running: u64) -> Result<Recovered, String> {
             &[&number],
         ),
     );
-    match running == journal.old {
+    match waits(top, running) {
         true => Ok(Recovered::Finished(number)),
         false => Ok(Recovered::Settled(number)),
     }
@@ -195,7 +211,7 @@ fn free(top: &Path, base: &str) -> String {
     name
 }
 
-pub fn go(top: &Path, number: u32, running: u64) -> Result<String, String> {
+pub fn go(top: &Path, number: u32, old: u64, running: u64) -> Result<String, String> {
     let (root, staging) = (top.join(NAME), top.join(STAGING));
     if fs::symlink_metadata(&staging).is_ok() {
         return Err(t(
@@ -208,14 +224,10 @@ pub fn go(top: &Path, number: u32, running: u64) -> Result<String, String> {
         unsafe { libc::signal(signal, libc::SIG_IGN) };
     }
     let kept = free(top, &format!("{NAME}-{}", top::stamp()));
-    let text = format!("number {number}\nold {running}\nkept {kept}\n");
+    let text = format!("number {number}\nold {old}\nkept {kept}\n");
     files::install(&top.join(JOURNAL), text.as_bytes(), 0o600)
         .map_err(|error| t("Can't write the journal of going back: %s", &[&error]))?;
-    let journal = Journal {
-        number,
-        old: running,
-        kept,
-    };
+    let journal = Journal { number, old, kept };
     let (from, to) = (point(number), staging.to_string_lossy().into_owned());
     let swapped = (|| {
         say(Kind::Busy, &t("Copying restore point %d", &[&number]));
@@ -247,7 +259,7 @@ pub fn go(top: &Path, number: u32, running: u64) -> Result<String, String> {
             say(Kind::Warn, &why);
             Ok(journal.kept)
         }
-        Err(again) if top::id(&root).is_ok_and(|id| id != running) => {
+        Err(again) if top::id(&root).is_ok_and(|id| id != old) => {
             say(Kind::Warn, &why);
             say(Kind::Warn, &again);
             Ok(journal.kept)
