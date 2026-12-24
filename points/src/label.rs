@@ -1,6 +1,7 @@
 use solanum_common::clock;
 use solanum_common::words::t;
 
+use crate::around::PROGRAMS;
 use crate::list::{Row, Why};
 
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -98,6 +99,12 @@ impl Row {
         match self.why {
             Why::Automatic => t("Automatic", &[]),
             Why::Start => t("When the computer started", &[]),
+            Why::Update if self.words == PROGRAMS => {
+                t("Before a change of programs on %s", &[&day])
+            }
+            Why::Updated if self.words == PROGRAMS => {
+                t("After a change of programs on %s", &[&day])
+            }
             Why::Update => match self.packages {
                 Some(count) => t("Before the update of %s, %d packages", &[&day, &count]),
                 None => t("Before the update of %s", &[&day]),
