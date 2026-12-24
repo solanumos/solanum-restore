@@ -16,6 +16,8 @@ use solanum_common::{paths, print};
 
 use crate::show::{self, Done};
 
+const NAMES: usize = 10;
+
 fn shut() -> bool {
     fs::read_dir("/home/.snapshots")
         .is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
@@ -204,6 +206,42 @@ fn remove(path: &Path) {
     };
 }
 
+fn unquoted(path: &str) -> &str {
+    let inner = |mark: char| path.strip_prefix(mark)?.strip_suffix(mark);
+    inner('"').or_else(|| inner('\'')).unwrap_or(path)
+}
+
+fn missing(number: u32, base: &Path, path: &str, relative: &Path) -> String {
+    if shut() {
+        return locked();
+    }
+    let parents = relative.ancestors().skip(1);
+    let Some((folder, entries)) = parents
+        .filter(|folder| !linked(base, folder, true))
+        .find_map(|folder| Some((folder, fs::read_dir(base.join(folder)).ok()?)))
+    else {
+        return t("%s isn't in snapshot %d", &[&path, &number]);
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .map(|entry| clean(&entry.file_name().to_string_lossy()).to_string())
+        .filter(|name| !name.starts_with('.'))
+        .collect();
+    names.sort_by_key(|name| name.to_lowercase());
+    let more = names.len() > NAMES;
+    names.truncate(NAMES);
+    if more {
+        names.push(t("and more", &[]));
+    }
+    let folder = Path::new("~").join(folder);
+    let folder = folder.to_string_lossy();
+    let folder = folder.trim_end_matches('/');
+    t(
+        "%s isn't in snapshot %d. In %s there were: %s",
+        &[&path, &number, &folder, &names.join(", ")],
+    )
+}
+
 fn swapped(fresh: &Path, target: &Path) -> Result<Option<PathBuf>, String> {
     let moved = free(target, &t("before the restore", &[]));
     let there = target.symlink_metadata().is_ok();
@@ -220,10 +258,12 @@ fn swapped(fresh: &Path, target: &Path) -> Result<Option<PathBuf>, String> {
 pub fn put_back(number: &str, path: &str, copy: bool) -> Done {
     let number = show::number(number)?;
     let (home, under) = mine()?;
+    let path = unquoted(path);
     let relative = inside(&home, path)?;
-    let source = snapshot(number, &under).join(&relative);
+    let base = snapshot(number, &under);
+    let source = base.join(&relative);
     if relative.as_os_str().is_empty() || source.symlink_metadata().is_err() {
-        return Err(t("%s isn't in snapshot %d", &[&path, &number]));
+        return Err(missing(number, &base, path, &relative));
     }
     if linked(&taken(number), &under.join(&relative), false) {
         return Err(t(
