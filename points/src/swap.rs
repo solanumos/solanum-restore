@@ -239,6 +239,9 @@ pub fn go(top: &Path, number: u32, old: u64, running: u64) -> Result<Gone, Strin
     let swapped = (|| {
         say(Kind::Busy, &t("Copying restore point %d", &[&number]));
         top::btrfs(&["subvolume", "snapshot", &from.to_string_lossy(), &to])?;
+        if let Kernels::Lent(kernel) = kernels(&Layout::read()?, number) {
+            kernel::lend(&kernel, &staging)?;
+        }
         paused = later::updates(&staging, &root);
         top::sync(top)?;
         say(Kind::Busy, &t("Putting it in place of the system", &[]));
