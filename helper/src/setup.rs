@@ -305,7 +305,7 @@ pub fn setup(call: &Call) -> Done {
     let _held = match lock::changing("solanum-restore") {
         Ok(held) => Some(held),
         Err(Busy::Held(holder)) if ancestor(holder.pid) => None,
-        Err(busy) => return Err(busy.to_string().into()),
+        Err(busy) => return Err(work::busy(busy).into()),
     };
     let layout = Layout::read()?;
     work::own(&layout)?;

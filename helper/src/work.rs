@@ -10,14 +10,24 @@ use restore_points::old;
 use restore_points::swap;
 use restore_points::top;
 use solanum_common::events::{self, Event, Kind};
-use solanum_common::lock::{self, Held};
+use solanum_common::lock::{self, Busy, Held};
 use solanum_common::privilege::Call;
 use solanum_common::words::t;
 
 pub type Done = Result<(), Box<dyn Error>>;
 
 pub fn changing() -> Result<Held, String> {
-    lock::changing("solanum-restore").map_err(|busy| busy.to_string())
+    lock::changing("solanum-restore").map_err(busy)
+}
+
+pub fn busy(busy: Busy) -> String {
+    match busy {
+        Busy::Held(_) => t(
+            "An update or another change is running. Try again once it has finished",
+            &[],
+        ),
+        other => other.to_string(),
+    }
 }
 
 pub fn say(kind: Kind, text: &str) {
