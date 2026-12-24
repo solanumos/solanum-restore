@@ -237,6 +237,10 @@ pub fn going(number: u32, anyway: bool) -> Root {
 pub fn back(text: &str, anyway: bool, events: bool) -> Done {
     let number = show::number(text)?;
     compare::exists(number)?;
+    if events {
+        let words = t("Comparing restore point %d with today", &[&number]);
+        events::send(&Event::new(Kind::Busy, &words));
+    }
     let seen = show::comparison(number);
     let mut lines = match &seen {
         Ok(seen) => seen.lines(),

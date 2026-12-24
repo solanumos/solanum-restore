@@ -110,6 +110,15 @@ pub fn compare(call: &Call) -> Done {
     Ok(())
 }
 
+fn erase(config: &str, numbers: &[u32]) -> Result<(), String> {
+    let deleting = t("Deleting. A big one can take a few minutes", &[]);
+    say(Kind::Busy, &deleting);
+    let numbers: Vec<String> = numbers.iter().map(u32::to_string).collect();
+    let mut args = vec!["delete", "--sync"];
+    args.extend(numbers.iter().map(String::as_str));
+    list::snapper(config, &args).map(drop)
+}
+
 pub fn delete(call: &Call) -> Done {
     let _held = changing()?;
     recover()?;
@@ -132,10 +141,7 @@ pub fn delete(call: &Call) -> Done {
         .into_iter()
         .filter(|row| numbers.contains(&row.number))
         .collect();
-    let numbers: Vec<String> = numbers.iter().map(u32::to_string).collect();
-    let mut args = vec!["delete", "--sync"];
-    args.extend(numbers.iter().map(String::as_str));
-    list::snapper(ROOT, &args)?;
+    erase(ROOT, &numbers)?;
     for row in &gone {
         let (name, date) = (row.label(), label::short(&row.date));
         let words = "Deleted restore point %d: %s, %s";
