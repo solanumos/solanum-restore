@@ -20,11 +20,8 @@ use crate::work::{self, Done, say};
 const SNAPSHOTS: &str = "@snapshots";
 const FSTAB: &str = "/etc/fstab";
 const TEMPLATE: &str = "/usr/share/snapper/config-templates/default";
-const TIMERS: [&str; 3] = [
-    "snapper-timeline.timer",
-    "snapper-boot.timer",
-    "snapper-cleanup.timer",
-];
+const TIMERS: [&str; 2] = ["snapper-timeline.timer", "snapper-cleanup.timer"];
+const AT_START: &str = "snapper-boot.timer";
 const ROOT_SETTINGS: [(&str, &str); 13] = [
     ("ALLOW_GROUPS", ""),
     ("SYNC_ACL", "no"),
@@ -207,7 +204,7 @@ pub fn write(config: &str, settings: &[(&str, &str)]) -> Result<(), String> {
     register(config)
 }
 
-fn root_config() -> Result<Option<String>, String> {
+fn root_config() -> Result<bool, String> {
     let path = Path::new("/etc/snapper/configs").join(ROOT);
     if let Ok(text) = fs::read_to_string(&path) {
         register(ROOT)?;
@@ -219,10 +216,10 @@ fn root_config() -> Result<Option<String>, String> {
             fs::set_permissions(&path, fs::Permissions::from_mode(SHOWN))
                 .map_err(failed(&path.display().to_string()))?;
         }
-        return Ok(ours.then(|| value(&text, "TIMELINE_CREATE").unwrap_or("yes").to_string()));
+        return Ok(ours);
     }
     write(ROOT, &ROOT_SETTINGS)?;
-    Ok(Some(String::from("yes")))
+    Ok(true)
 }
 
 fn off() -> bool {
@@ -244,23 +241,17 @@ fn systemctl(args: &[&str]) -> Result<(), String> {
     }
 }
 
-fn timers(boot: bool) -> Result<(), String> {
+fn timers() -> Result<(), String> {
     let now = Path::new("/run/systemd/system").exists();
     let (mut on, mut off) = (vec!["enable"], vec!["disable"]);
     if now {
         on.push("--now");
         off.push("--now");
     }
-    on.extend([TIMERS[0], TIMERS[2]]);
-    match boot {
-        true => on.push(TIMERS[1]),
-        false => off.push(TIMERS[1]),
-    }
+    on.extend(TIMERS);
+    off.push(AT_START);
     systemctl(&on)?;
-    if !boot {
-        systemctl(&off)?;
-    }
-    Ok(())
+    systemctl(&off)
 }
 
 pub fn switch(call: &Call) -> Done {
@@ -275,7 +266,7 @@ pub fn switch(call: &Call) -> Done {
     };
     list::snapper(ROOT, &["set-config", create])?;
     apt(|_| off.to_string())?;
-    timers(on)?;
+    timers()?;
     say(
         Kind::Ok,
         &match (on, list::configured(HOME)) {
@@ -344,9 +335,9 @@ pub fn setup(call: &Call) -> Done {
     let made = !list::configured(ROOT) || (layout.home_apart && !list::configured(HOME));
     let ours = root_config()?;
     apt(|was| if was == "yes" { was } else { "no" }.to_string())?;
-    match &ours {
-        Some(create) => timers(create != "no")?,
-        None => say(
+    match ours {
+        true => timers()?,
+        false => say(
             Kind::Warn,
             &t(
                 "The snapper config for / wasn't made by solanum-restore, so its settings and timers stay as they are",
@@ -370,8 +361,8 @@ pub fn setup(call: &Call) -> Done {
     say(
         Kind::Ok,
         &match ours {
-            Some(_) => t("Restore points are set up", &[]),
-            None => t("Restore points use the snapper config that was there", &[]),
+            true => t("Restore points are set up", &[]),
+            false => t("Restore points use the snapper config that was there", &[]),
         },
     );
     Ok(())
