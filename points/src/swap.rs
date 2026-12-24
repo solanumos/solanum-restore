@@ -8,6 +8,7 @@ use solanum_common::run::Limit;
 use solanum_common::words::t;
 
 use crate::kernel::{self, Kernels};
+use crate::later;
 use crate::layout::{FLAG, Layout, NAME};
 use crate::menu;
 use crate::top;
@@ -29,6 +30,11 @@ struct Journal {
     number: u32,
     old: u64,
     kept: String,
+}
+
+pub struct Gone {
+    pub kept: String,
+    pub paused: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,7 +217,7 @@ fn free(top: &Path, base: &str) -> String {
     name
 }
 
-pub fn go(top: &Path, number: u32, old: u64, running: u64) -> Result<String, String> {
+pub fn go(top: &Path, number: u32, old: u64, running: u64) -> Result<Gone, String> {
     let (root, staging) = (top.join(NAME), top.join(STAGING));
     if fs::symlink_metadata(&staging).is_ok() {
         return Err(t(
@@ -229,9 +235,11 @@ pub fn go(top: &Path, number: u32, old: u64, running: u64) -> Result<String, Str
         .map_err(|error| t("Can't write the journal of going back: %s", &[&error]))?;
     let journal = Journal { number, old, kept };
     let (from, to) = (point(number), staging.to_string_lossy().into_owned());
+    let mut paused = false;
     let swapped = (|| {
         say(Kind::Busy, &t("Copying restore point %d", &[&number]));
         top::btrfs(&["subvolume", "snapshot", &from.to_string_lossy(), &to])?;
+        paused = later::updates(&staging, &root);
         top::sync(top)?;
         say(Kind::Busy, &t("Putting it in place of the system", &[]));
         top::exchange(&staging, &root)
@@ -250,19 +258,20 @@ pub fn go(top: &Path, number: u32, old: u64, running: u64) -> Result<String, Str
         top::sync(top)?;
         finish(top, &journal, running)
     })();
+    let kept = journal.kept;
     let Err(why) = swapped else {
-        return Ok(journal.kept);
+        return Ok(Gone { kept, paused });
     };
     match recover(top, running) {
         Ok(Recovered::Undone) => Err(format!("{why} {}", t("Nothing was changed.", &[]))),
         Ok(_) => {
             say(Kind::Warn, &why);
-            Ok(journal.kept)
+            Ok(Gone { kept, paused })
         }
         Err(again) if top::id(&root).is_ok_and(|id| id != old) => {
             say(Kind::Warn, &why);
             say(Kind::Warn, &again);
-            Ok(journal.kept)
+            Ok(Gone { kept, paused })
         }
         Err(_) => Err(why),
     }

@@ -43,7 +43,7 @@ pub fn back(call: &Call, anyway: bool) -> Done {
     }
     let running = work::running()?;
     let _awake = awake();
-    let kept = top::within(&layout.source, |top| {
+    let gone = top::within(&layout.source, |top| {
         if let Recovered::Finished(done) = swap::recover(top, running)? {
             return match done == number {
                 true => Ok(None),
@@ -81,8 +81,15 @@ pub fn back(call: &Call, anyway: bool) -> Done {
     if let Some(note) = layout::kernel_note().or_else(|| kernels.note(number)) {
         words = format!("{words} {note}");
     }
-    if let Some(kept) = kept {
-        let stays = t("The old system stays as %s until you delete it.", &[&kept]);
+    if let Some(gone) = gone {
+        if gone.paused {
+            let paused = "Automatic updates are paused for a week, so the same update doesn't come back by itself. solanum-updates pause off ends that.";
+            words = format!("{words} {}", t(paused, &[]));
+        }
+        let stays = t(
+            "The old system stays as %s until you delete it.",
+            &[&gone.kept],
+        );
         words = format!("{words} {stays}");
     }
     say(Kind::Ok, &words);
