@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use restore_points::label;
 use restore_points::list::{self, HOME, Point};
 use serde_json::json;
+use solanum_common::events::clean;
 use solanum_common::run::Limit;
 use solanum_common::words::t;
 use solanum_common::{paths, print};
@@ -157,7 +158,8 @@ pub fn files(number: &str, path: &str, json: bool) -> Done {
                     "dir" => (String::new(), "/"),
                     _ => (print::size(*size), ""),
                 };
-                println!("{size:>10}  {}  {name}{end}", label::short(time));
+                let (time, name) = (label::short(time), clean(name));
+                println!("{size:>10}  {time}  {name}{end}");
             }
         }
     }
