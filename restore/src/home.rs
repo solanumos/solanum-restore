@@ -204,6 +204,19 @@ fn remove(path: &Path) {
     };
 }
 
+fn swapped(fresh: &Path, target: &Path) -> Result<Option<PathBuf>, String> {
+    let moved = free(target, &t("before the restore", &[]));
+    let there = target.symlink_metadata().is_ok();
+    if there {
+        fs::rename(target, &moved).map_err(|error| error.to_string())?;
+    }
+    if let Err(error) = fs::rename(fresh, target) {
+        let _ = fs::rename(&moved, target);
+        return Err(error.to_string());
+    }
+    Ok(there.then_some(moved))
+}
+
 pub fn put_back(number: &str, path: &str, copy: bool) -> Done {
     let number = show::number(number)?;
     let (home, under) = mine()?;
@@ -225,7 +238,6 @@ pub fn put_back(number: &str, path: &str, copy: bool) -> Done {
         ));
     }
     let mut target = home.join(&relative);
-    let mut aside = None;
     if copy {
         let when = points()?.into_iter().find(|point| point.number == number);
         let when = when.map(|point| label::named(&point.date));
@@ -233,37 +245,30 @@ pub fn put_back(number: &str, path: &str, copy: bool) -> Done {
             &target,
             &t("from %s", &[&when.unwrap_or_else(|| number.to_string())]),
         );
-    } else if target.symlink_metadata().is_ok() {
-        let moved = free(&target, &t("before the restore", &[]));
-        fs::rename(&target, &moved)
-            .map_err(|error| t("Can't move %s aside: %s", &[&path, &error]))?;
-        aside = Some(moved);
     }
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)
             .map_err(|error| t("Can't make %s: %s", &[&parent.display(), &error]))?;
     }
+    let fresh = free(&target, &t("unfinished", &[]));
     let args = [
         OsStr::new("-a"),
         OsStr::new("--reflink=auto"),
         OsStr::new("-T"),
         OsStr::new("--"),
         source.as_os_str(),
-        target.as_os_str(),
+        fresh.as_os_str(),
     ];
     let copied = Limit::secs(6 * 3600).english().capture("cp", &args);
-    let why = match copied {
-        Ok(output) if output.ok() => None,
-        Ok(output) => Some(output.errors().trim().to_string()),
-        Err(error) => Some(error.to_string()),
+    let done = match copied {
+        Ok(output) if output.ok() => swapped(&fresh, &target),
+        Ok(output) => Err(output.errors().trim().to_string()),
+        Err(error) => Err(error.to_string()),
     };
-    if let Some(why) = why {
-        remove(&target);
-        if let Some(moved) = &aside {
-            let _ = fs::rename(moved, &target);
-        }
-        return Err(t("Can't put back %s: %s", &[&path, &why]));
-    }
+    let aside = done.map_err(|why| {
+        remove(&fresh);
+        t("Can't put back %s: %s", &[&path, &why])
+    })?;
     if let Some(moved) = &aside {
         println!("{}", t("Your newer copy is now %s", &[&moved.display()]));
     }
