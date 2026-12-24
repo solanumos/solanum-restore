@@ -5,7 +5,7 @@ use restore_points::around;
 use restore_points::compare;
 use restore_points::label;
 use restore_points::layout::{self, Layout};
-use restore_points::list::{self, Point, ROOT, Row};
+use restore_points::list::{self, HOME, Point, ROOT, Row};
 use restore_points::old;
 use restore_points::swap;
 use restore_points::top;
@@ -146,6 +146,32 @@ pub fn delete(call: &Call) -> Done {
         let (name, date) = (row.label(), label::short(&row.date));
         let words = "Deleted restore point %d: %s, %s";
         say(Kind::Ok, &t(words, &[&row.number, &name, &date]));
+    }
+    Ok(())
+}
+
+pub fn delete_home(call: &Call) -> Done {
+    let _held = changing()?;
+    if !list::configured(HOME) {
+        return Err(t("/home has no snapshots", &[]).into());
+    }
+    let asked: Vec<u32> = call
+        .args
+        .iter()
+        .filter_map(|arg| restore_points::number(arg))
+        .collect();
+    let points = list::points(HOME)?;
+    let gone = |number: &&u32| points.iter().all(|point| point.number != **number);
+    if let Some(number) = asked.iter().find(gone) {
+        return Err(t("There's no snapshot %d of /home", &[number]).into());
+    }
+    erase(HOME, &asked)?;
+    for point in points.iter().filter(|point| asked.contains(&point.number)) {
+        let date = label::short(&point.date);
+        say(
+            Kind::Ok,
+            &t("Deleted the snapshot of /home from %s", &[&date]),
+        );
     }
     Ok(())
 }

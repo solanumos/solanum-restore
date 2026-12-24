@@ -268,3 +268,11 @@ label = "Put a copy beside it"
 asks = "text"
 question = "Which file or folder do you want a copy of, as it was on %s? Such as ~/Documents/letter.odt"
 run = ["solanum-restore", "home", "put-back", "{id}", "--copy", "--", "{text}"]
+
+[[list.action]]
+name = "delete"
+label = "Delete"
+asks = "sure"
+question = "Delete how your home folder was on %s? It frees the room of files deleted since, and can't be undone"
+run = ["solanum-restore", "home", "delete", "{id}", "--events"]
+events = true

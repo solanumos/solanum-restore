@@ -62,6 +62,13 @@ fn main() -> ExitCode {
             &t("Delete restore points", &[]),
             &t("Deleting restore points needs an administrator", &[]),
         )
+        .verb("home-delete", NUMBER, work::delete_home)
+        .takes(1..=20)
+        .kept()
+        .describe(
+            &t("Delete snapshots of /home", &[]),
+            &t("Deleting snapshots of /home needs an administrator", &[]),
+        )
         .verb("delete-old", OLD, work::delete_old)
         .kept()
         .describe(

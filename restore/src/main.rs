@@ -50,6 +50,7 @@ Your files in /home
   home files N [PATH]     the files kept at N
   home put-back N PATH    put one back as it was then
     --copy                put it beside the one that's there now
+  home delete N...        delete them, to free the room of deleted files
 
 For other programs
   --json                  list, compare, keep and waiting as JSON
@@ -143,6 +144,9 @@ fn main() -> ExitCode {
         ["home", "files", number] => home::files(number, "", json),
         ["home", "files", number, path] => home::files(number, path, json),
         ["home", "put-back", number, path] => home::put_back(number, path, copy),
+        ["home", "delete", numbers @ ..] if !numbers.is_empty() => {
+            act::helper("home-delete", numbers, events)
+        }
         ["packages", when @ ("before" | "after"), hook] => act::packages(when, hook),
         ["bar"] => tell::bar(),
         ["notice"] => tell::notice(),
