@@ -16,9 +16,23 @@ use solanum_common::{paths, print};
 
 use crate::show::{self, Done};
 
+fn shut() -> bool {
+    fs::read_dir("/home/.snapshots")
+        .is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
+}
+
+fn locked() -> String {
+    let words =
+        "Only administrators can read /home's snapshots. One of them can put a file back for you";
+    t(words, &[])
+}
+
 fn points() -> Result<Vec<Point>, String> {
     if !list::configured(HOME) {
         return Err(t("/home has no snapshots", &[]));
+    }
+    if shut() {
+        return Err(locked());
     }
     let mut points = list::points(HOME)?;
     points.reverse();
@@ -117,20 +131,16 @@ pub fn files(number: &str, path: &str, json: bool) -> Done {
         ));
     }
     let folder = snapshot(number, &under).join(&relative);
-    let entries = fs::read_dir(&folder).map_err(|error| {
-        let shut = fs::read_dir("/home/.snapshots")
-            .is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied);
-        match (shut, path.is_empty()) {
-            (true, _) => t("Only administrators can read /home's snapshots", &[]),
-            (false, true) => t(
-                "Can't read your home in snapshot %d: %s",
-                &[&number, &error],
-            ),
-            (false, false) => t(
-                "Can't read %s in snapshot %d: %s",
-                &[&path, &number, &error],
-            ),
-        }
+    let entries = fs::read_dir(&folder).map_err(|error| match (shut(), path.is_empty()) {
+        (true, _) => locked(),
+        (false, true) => t(
+            "Can't read your home in snapshot %d: %s",
+            &[&number, &error],
+        ),
+        (false, false) => t(
+            "Can't read %s in snapshot %d: %s",
+            &[&path, &number, &error],
+        ),
     })?;
     let mut all: Vec<(String, &str, u64, String)> = entries
         .flatten()
