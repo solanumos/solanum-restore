@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::path::Path;
 
+use restore_points::around;
 use restore_points::compare;
 use restore_points::label;
 use restore_points::layout::{self, Layout};
@@ -74,12 +75,24 @@ pub fn own(layout: &Layout) -> Result<(), String> {
     }
 }
 
-pub fn take(call: &Call) -> Done {
-    let _held = changing()?;
+fn room() -> Result<Held, String> {
+    let held = changing()?;
     recover()?;
     ready()?;
     own(&Layout::read()?)?;
     trim();
+    Ok(held)
+}
+
+pub fn before(call: &Call) -> Done {
+    let _held = room()?;
+    let number = around::update(&call.args[0])?;
+    say(Kind::Ok, &t("Took restore point %s", &[&number]));
+    Ok(())
+}
+
+pub fn take(call: &Call) -> Done {
+    let _held = room()?;
     let words = match call.args.first() {
         Some(words) => words.clone(),
         None => t("Taken by hand", &[]),

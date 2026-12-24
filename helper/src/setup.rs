@@ -3,6 +3,7 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, chown};
 use std::path::Path;
 
+use restore_points::around::{DEFAULTS, STEPS_BACK, SWITCH};
 use restore_points::layout::{self, Layout};
 use restore_points::list::{self, HOME, ROOT, value};
 use restore_points::swap;
@@ -18,7 +19,6 @@ use crate::work::{self, Done, say};
 
 const SNAPSHOTS: &str = "@snapshots";
 const FSTAB: &str = "/etc/fstab";
-const DEFAULTS: &str = "/etc/default/snapper";
 const TEMPLATE: &str = "/usr/share/snapper/config-templates/default";
 const TIMERS: [&str; 3] = [
     "snapper-timeline.timer",
@@ -110,6 +110,17 @@ pub fn defaults(key: &str, value: impl Fn(&str) -> String) -> Result<(), String>
         lines.push(format!("{prefix}\"{}\"", value("")));
     }
     let new = lines.join("\n") + "\n";
+    if new == old {
+        return Ok(());
+    }
+    files::write(Path::new(DEFAULTS), new.as_bytes()).map_err(failed(DEFAULTS))
+}
+
+fn apt(switch: impl Fn(&str) -> String) -> Result<(), String> {
+    defaults(SWITCH, switch)?;
+    let old = fs::read_to_string(DEFAULTS).map_err(failed(DEFAULTS))?;
+    let kept: Vec<&str> = old.lines().filter(|line| *line != STEPS_BACK).collect();
+    let new = format!("{}\n{STEPS_BACK}\n", kept.join("\n"));
     if new == old {
         return Ok(());
     }
@@ -258,12 +269,12 @@ pub fn switch(call: &Call) -> Done {
     work::ready()?;
     work::own(&Layout::read()?)?;
     let on = call.args[0] == "on";
-    let (create, apt) = match on {
+    let (create, off) = match on {
         true => ("TIMELINE_CREATE=yes", "no"),
         false => ("TIMELINE_CREATE=no", "yes"),
     };
     list::snapper(ROOT, &["set-config", create])?;
-    defaults("DISABLE_APT_SNAPSHOT", |_| apt.to_string())?;
+    apt(|_| off.to_string())?;
     timers(on)?;
     say(
         Kind::Ok,
@@ -332,6 +343,7 @@ pub fn setup(call: &Call) -> Done {
     share(Path::new("/.snapshots"))?;
     let made = !list::configured(ROOT) || (layout.home_apart && !list::configured(HOME));
     let ours = root_config()?;
+    apt(|was| if was == "yes" { was } else { "no" }.to_string())?;
     match &ours {
         Some(create) => timers(create != "no")?,
         None => say(

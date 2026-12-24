@@ -143,6 +143,7 @@ fn main() -> ExitCode {
         ["home", "files", number] => home::files(number, "", json),
         ["home", "files", number, path] => home::files(number, path, json),
         ["home", "put-back", number, path] => home::put_back(number, path, copy),
+        ["packages", when @ ("before" | "after"), hook] => act::packages(when, hook),
         ["bar"] => tell::bar(),
         ["notice"] => tell::notice(),
         _ => return misused(&words),

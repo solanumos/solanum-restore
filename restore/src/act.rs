@@ -1,6 +1,7 @@
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
+use restore_points::around;
 use restore_points::compare;
 use restore_points::list::{self, COUNTS};
 use solanum_common::events::{self, Answer, Ending, Event, Kind};
@@ -29,6 +30,15 @@ fn print(event: &Event) {
 
 pub fn helper(verb: &str, args: &[&str], events: bool) -> Done {
     run(privilege::root("restore").verb(verb, args), events)
+}
+
+pub fn packages(when: &str, hook: &str) -> Done {
+    let hook = hook.parse().unwrap_or(0);
+    match when {
+        "before" => around::before(hook)?,
+        _ => around::after(hook)?,
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn run(root: Root, events: bool) -> Done {
