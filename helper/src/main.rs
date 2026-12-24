@@ -23,6 +23,11 @@ fn main() -> ExitCode {
             &t("Set up restore points", &[]),
             &t("Setting up restore points needs an administrator", &[]),
         )
+        .verb("refresh", "", setup::refresh)
+        .describe(
+            &t("Set up restore points again after an update", &[]),
+            &t("Setting up restore points needs an administrator", &[]),
+        )
         .verb("take", WORDS, work::take)
         .takes(0..=1)
         .kept()

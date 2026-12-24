@@ -2,7 +2,9 @@
 set -e
 
 if [ "$1" = configure ] && [ "$(stat -f -c %T / 2>/dev/null)" = btrfs ]; then
-  if ! said="$(/usr/lib/solanum/restore-helper setup 2>&1)"; then
+  verb=setup
+  [ -z "$2" ] || [ ! -e /etc/snapper/configs/root ] || verb=refresh
+  if ! said="$(/usr/lib/solanum/restore-helper "$verb" 2>&1)"; then
     why="$(printf '%s\n' "$said" | sed -n 's/^{"kind":"fail","text":"\(.*\)"}$/\1/p' | tail -n 1)"
     echo "solanum-restore: setting up restore points didn't finish: ${why:-$said}" >&2
   fi

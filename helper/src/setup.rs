@@ -241,17 +241,18 @@ fn systemctl(args: &[&str]) -> Result<(), String> {
     }
 }
 
-fn timers() -> Result<(), String> {
-    let now = Path::new("/run/systemd/system").exists();
-    let (mut on, mut off) = (vec!["enable"], vec!["disable"]);
-    if now {
-        on.push("--now");
-        off.push("--now");
+fn timer(verb: &str, names: &[&str]) -> Result<(), String> {
+    let mut args = vec![verb];
+    if Path::new("/run/systemd/system").exists() {
+        args.push("--now");
     }
-    on.extend(TIMERS);
-    off.push(AT_START);
-    systemctl(&on)?;
-    systemctl(&off)
+    args.extend(names);
+    systemctl(&args)
+}
+
+fn timers() -> Result<(), String> {
+    timer("enable", &TIMERS)?;
+    timer("disable", &[AT_START])
 }
 
 pub fn switch(call: &Call) -> Done {
@@ -302,6 +303,14 @@ fn ancestor(pid: u32) -> bool {
 }
 
 pub fn setup(call: &Call) -> Done {
+    set_up(call.args.first(), timers)
+}
+
+pub fn refresh(_: &Call) -> Done {
+    set_up(None, || timer("disable", &[AT_START]))
+}
+
+fn set_up(words: Option<&String>, timers: impl Fn() -> Result<(), String>) -> Done {
     let _held = match lock::changing("solanum-restore") {
         Ok(held) => Some(held),
         Err(Busy::Held(holder)) if ancestor(holder.pid) => None,
@@ -349,7 +358,7 @@ pub fn setup(call: &Call) -> Done {
         share(Path::new("/home/.snapshots"))?;
     }
     if list::points(ROOT)?.is_empty() && !off() {
-        let words = match call.args.first() {
+        let words = match words {
             Some(words) => words.clone(),
             None => t("First restore point", &[]),
         };
