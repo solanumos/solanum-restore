@@ -7,7 +7,7 @@ Section: admin
 Priority: optional
 Homepage: https://github.com/solanumos/solanum-restore
 Description: Restore points of the system, from snapper on btrfs
- Takes restore points of the system, compares one with today and goes back
- to it by two renames, keeping the old system; deletes old automatic ones
+ Takes restore points of the system, compares one with today and restores it
+ by two renames, keeping the old system; deletes old automatic ones
  when the disk fills; and puts back a lost file from the hourly snapshots
  of /home.

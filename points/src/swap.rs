@@ -58,7 +58,7 @@ fn read(top: &Path) -> Result<Option<Journal>, String> {
     let text = match fs::read_to_string(top.join(JOURNAL)) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(t("Can't read the journal of going back: %s", &[&error])),
+        Err(error) => return Err(t("Can't read the journal of restoring: %s", &[&error])),
     };
     let field = |key: &str| {
         let value = text
@@ -76,7 +76,7 @@ fn read(top: &Path) -> Result<Option<Journal>, String> {
     match journal {
         Some(journal) => Ok(Some(journal)),
         None => Err(t(
-            "The journal of going back, .solanum-restore on the disk's top, is damaged, so nothing was changed. Mount the top with subvolid=5, make sure @ is the system you want, then remove the journal.",
+            "The journal of restoring, .solanum-restore on the disk's top, is damaged, so nothing was changed. Mount the top with subvolid=5, make sure @ is the system you want, then remove the journal.",
             &[],
         )),
     }
@@ -86,7 +86,7 @@ fn forget(top: &Path) -> Result<(), String> {
     match fs::remove_file(top.join(JOURNAL)) {
         Ok(()) => top::sync(top),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(t("Can't remove the journal of going back: %s", &[&error])),
+        Err(error) => Err(t("Can't remove the journal of restoring: %s", &[&error])),
     }
 }
 
@@ -167,7 +167,7 @@ pub fn recover(top: &Path, running: u64) -> Result<Recovered, String> {
         say(
             Kind::Note,
             &t(
-                "Going back to restore point %d stopped before it changed anything, so it was undone",
+                "Restoring point %d stopped before it changed anything, so it was undone",
                 &[&number],
             ),
         );
@@ -183,7 +183,7 @@ pub fn recover(top: &Path, running: u64) -> Result<Recovered, String> {
         top::sync(top)?;
     } else if identity(&journal.kept) != Some(journal.old) {
         return Err(t(
-            "Going back to restore point %d stopped, and the old system isn't where the journal says. Nothing was changed.",
+            "Restoring point %d stopped, and the old system isn't where the journal says. Nothing was changed.",
             &[&number],
         ));
     }
@@ -191,7 +191,7 @@ pub fn recover(top: &Path, running: u64) -> Result<Recovered, String> {
     say(
         Kind::Note,
         &t(
-            "Going back to restore point %d stopped after the swap, so it was finished",
+            "Restoring point %d stopped after the swap, so it was finished",
             &[&number],
         ),
     );
@@ -232,7 +232,7 @@ pub fn go(top: &Path, number: u32, old: u64, running: u64) -> Result<Gone, Strin
     let kept = free(top, &format!("{NAME}-{}", top::stamp()));
     let text = format!("number {number}\nold {old}\nkept {kept}\n");
     files::install(&top.join(JOURNAL), text.as_bytes(), 0o600)
-        .map_err(|error| t("Can't write the journal of going back: %s", &[&error]))?;
+        .map_err(|error| t("Can't write the journal of restoring: %s", &[&error]))?;
     let journal = Journal { number, old, kept };
     let (from, to) = (point(number), staging.to_string_lossy().into_owned());
     let mut paused = false;

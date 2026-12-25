@@ -148,9 +148,9 @@ fn open(screen: &mut Screen, number: u32, what: &str) {
 }
 
 fn forget(screen: &mut Screen, name: &str) {
-    let title = t("The system before you went back", &[]);
+    let title = t("The system before you restored", &[]);
     let what = t(
-        "%s holds the system as it was before you went back.",
+        "%s holds the system as it was before you restored a point.",
         &[&name],
     );
     let frees = t("Deleting it frees its room, and can't be undone.", &[]);
@@ -208,7 +208,7 @@ fn rows() -> Vec<Row> {
         rows.push(Row::heading(&t("Old systems", &[])));
     }
     for old in olds.into_iter().rev() {
-        let row = Row::opens(&t("The system before you went back", &[]));
+        let row = Row::opens(&t("The system before you restored", &[]));
         let row = row.detail(&label::short(&old.date));
         rows.push(row.on_change(move |_, screen| forget(screen, &old.name)));
     }

@@ -38,7 +38,7 @@ pub fn changed(point: &Path) -> Vec<String> {
         )),
         true => (password(&old, name) != password(&new, name)).then(|| {
             t(
-                "The login password of %s goes back to the one from then.",
+                "The login password of %s changes back to the one from then.",
                 &[name],
             )
         }),

@@ -44,17 +44,17 @@ fn main() -> ExitCode {
         .action("back")
         .kept()
         .describe(
-            &t("Compare a restore point with today, or go back to it", &[]),
+            &t("Compare a restore point with today, or restore it", &[]),
             &t(
-                "Comparing a restore point with today, or going back to it, needs an administrator",
+                "Comparing a restore point with today, or restoring it, needs an administrator",
                 &[],
             ),
         )
         .verb("anyway", NUMBER, |call| back::back(call, true))
         .describe(
-            &t("Go back to a restore point that may not start", &[]),
+            &t("Restore a point that may not start", &[]),
             &t(
-                "Going back to a restore point that may not start needs an administrator",
+                "Restoring a point that may not start needs an administrator",
                 &[],
             ),
         )
@@ -77,7 +77,7 @@ fn main() -> ExitCode {
         .verb("delete-old", OLD, work::delete_old)
         .kept()
         .describe(
-            &t("Delete an old system kept by going back", &[]),
+            &t("Delete an old system kept from before restoring", &[]),
             &t("Deleting an old system needs an administrator", &[]),
         )
         .verb("keep", "daily", work::keep)

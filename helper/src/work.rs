@@ -57,11 +57,11 @@ pub fn recover() -> Result<(), String> {
 pub fn restart_first(number: Option<u32>) -> String {
     match number {
         Some(number) => t(
-            "You went back to restore point %d. Restart first to use it.",
+            "You restored point %d. Restart first to finish it.",
             &[&number],
         ),
         None => t(
-            "You went back to a restore point. Restart first to use it.",
+            "You restored an earlier point. Restart first to finish it.",
             &[],
         ),
     }

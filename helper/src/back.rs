@@ -11,7 +11,7 @@ use crate::work::{self, Done, say};
 
 fn awake() -> Option<Inhibitor> {
     let bus = Bus::system().ok()?;
-    let why = t("Going back to a restore point", &[]);
+    let why = t("Restoring an earlier point", &[]);
     let holds = [Hold::Sleep, Hold::Shutdown];
     Logind::new(&bus)
         .inhibit(&holds, "solanum-restore", &why)
@@ -73,7 +73,7 @@ pub fn back(call: &Call, anyway: bool) -> Done {
         }
         swap::go(top, number, old, running).map(Some)
     })?;
-    let mut words = t("Restart now to use restore point %d.", &[&number]);
+    let mut words = t("Restart now to finish restoring point %d.", &[&number]);
     if started {
         let nothing = t("Choose nothing in the boot menu this time.", &[]);
         words = format!("{words} {nothing}");
