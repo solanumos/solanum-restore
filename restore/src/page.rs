@@ -81,8 +81,18 @@ fn take(screen: &mut Screen) {
     follow(screen, root, &t("Taking a restore point", &[]));
 }
 
-fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
+fn named(number: u32, what: &str) -> String {
+    match show::started_row() {
+        Some((at, Some(row))) if at == number => {
+            format!("{}  {}", label::short(&row.date), row.label())
+        }
+        _ => what.to_string(),
+    }
+}
+
+fn go(screen: &mut Screen, number: u32, what: &str, seen: Option<&Comparison>) {
     let later = t("Not now", &[]);
+    let risk = seen.and_then(|seen| seen.kernel.as_deref());
     if let Some(risk) = risk {
         let title = t("Restore point %d", &[&number]);
         let crucial = t(
@@ -97,16 +107,19 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
         }
     }
     let ask = match risk {
-        Some(_) => t(
-            "To restore the system to point %d anyway, type %d",
-            &[&number, &number],
-        ),
-        None => t(
-            "To restore the system to point %d, type %d",
-            &[&number, &number],
-        ),
+        Some(_) => t("Restore the system to point %d anyway?", &[&number]),
+        None => t("Restore the system to point %d?", &[&number]),
     };
-    let typed = screen.input_or(&ask, &[], "", [&t("restore it", &[]), &later]);
+    let kept = seen.map_or_else(
+        || t("Nobody could compare it with today.", &[]),
+        |seen| seen.kept.clone(),
+    );
+    let (point, then) = (named(number, what), t("Type %d to restore it.", &[&number]));
+    let mut lines = vec![point.as_str(), ""];
+    let accounts = seen.into_iter().flat_map(|seen| &seen.accounts);
+    lines.extend(accounts.map(String::as_str));
+    lines.extend([kept.as_str(), then.as_str()]);
+    let typed = screen.input_or(&ask, &lines, "", [&t("restore it", &[]), &later]);
     if !matches!(typed, Ok(Some(text)) if text.trim() == number.to_string()) {
         screen.notice(&t("Nothing changed", &[]));
         return;
@@ -116,9 +129,10 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
 }
 
 fn open(screen: &mut Screen, number: u32, what: &str) {
-    let (compared, kernel) = match show::compared(number, |number| asked(screen, number)) {
-        Ok(seen) => (seen.lines(), seen.kernel),
-        Err(why) => (vec![why], None),
+    let seen = show::compared(number, |number| asked(screen, number));
+    let compared = match &seen {
+        Ok(seen) => seen.lines(),
+        Err(why) => vec![why.clone()],
     };
     let mut lines = vec![what, ""];
     lines.extend(compared.iter().map(String::as_str));
@@ -133,7 +147,7 @@ fn open(screen: &mut Screen, number: u32, what: &str) {
         return;
     };
     if picked == back {
-        go(screen, number, kernel.as_deref());
+        go(screen, number, what, seen.as_ref().ok());
     } else if picked == delete {
         let ask = t("Delete restore point %d?", &[&number]);
         let gone = t("It can't be undone.", &[]);
