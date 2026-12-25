@@ -96,6 +96,7 @@ events = true
 [[list.action]]
 name = "back"
 label = "Restore this point"
+leave = "Not now"
 run = ["solanum-restore", "back", "{id}", "--events"]
 events = true
 
@@ -104,6 +105,7 @@ name = "delete"
 label = "Delete"
 asks = "sure"
 question = "Delete this restore point? %s, from %s. It can't be undone"
+leave = "Keep it"
 run = ["solanum-restore", "delete", "{id}", "--events"]
 events = true
 
@@ -138,6 +140,7 @@ name = "delete"
 label = "Delete"
 asks = "sure"
 question = "Delete this old system? %s, from %s. It frees its room, and can't be undone"
+leave = "Keep it"
 run = ["solanum-restore", "delete", "{id}", "--events"]
 events = true
 

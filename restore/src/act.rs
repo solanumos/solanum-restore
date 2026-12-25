@@ -141,7 +141,8 @@ fn none(events: bool) -> bool {
     );
     if events {
         let yes = t("Keep none", &[]);
-        return events::ask(&Event::new(Kind::Choose, &ask).with(&[&yes])) == Answer::Given(yes);
+        let asked = Event::new(Kind::Choose, &ask).with(&[&yes]);
+        return events::ask(&asked.or(&t("Keep them", &[]))) == Answer::Given(yes);
     }
     let how = t(
         "To keep none, type 0 and press Enter. Anything else leaves it as it is.",
@@ -193,7 +194,8 @@ fn tell(lines: &[String], events: bool) {
 fn typed(lines: &[String], ask: &str, events: bool) -> String {
     tell(lines, events);
     if events {
-        return match events::ask(&Event::new(Kind::Input, ask)) {
+        let asked = Event::new(Kind::Input, ask).or(&t("Not now", &[]));
+        return match events::ask(&asked) {
             Answer::Given(text) => text,
             Answer::Stopped => String::new(),
         };
@@ -211,7 +213,8 @@ fn accepted(number: u32, risk: &str) -> bool {
         &[&number, &risk],
     );
     let yes = t("Restore it anyway", &[]);
-    events::ask(&Event::new(Kind::Choose, &ask).with(&[&yes])) == Answer::Given(yes)
+    let asked = Event::new(Kind::Choose, &ask).with(&[&yes]);
+    events::ask(&asked.or(&t("Not now", &[]))) == Answer::Given(yes)
 }
 
 fn unchanged(events: bool) -> ExitCode {

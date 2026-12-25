@@ -82,6 +82,7 @@ fn take(screen: &mut Screen) {
 }
 
 fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
+    let later = t("Not now", &[]);
     if let Some(risk) = risk {
         let title = t("Restore point %d", &[&number]);
         let crucial = t(
@@ -89,7 +90,8 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
             &[&risk],
         );
         let yes = t("Restore it anyway", &[]);
-        if !screen.confirm(&title, &[&crucial], &yes).unwrap_or(false) {
+        let sure = screen.confirm_or(&title, &[&crucial], &yes, &later);
+        if !sure.unwrap_or(false) {
             screen.notice(&t("Nothing changed", &[]));
             return;
         }
@@ -104,7 +106,7 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
             &[&number, &number],
         ),
     };
-    let typed = screen.input_as(&ask, &[], "", &t("restore it", &[]));
+    let typed = screen.input_or(&ask, &[], "", [&t("restore it", &[]), &later]);
     if !matches!(typed, Ok(Some(text)) if text.trim() == number.to_string()) {
         screen.notice(&t("Nothing changed", &[]));
         return;
@@ -127,7 +129,7 @@ fn open(screen: &mut Screen, number: u32, what: &str) {
         true => &both[..1],
         false => &both[..],
     };
-    let Ok(Some(picked)) = screen.choose(&title, &lines, choices) else {
+    let Ok(Some(picked)) = screen.choose_or(&title, &lines, choices, &t("Not now", &[])) else {
         return;
     };
     if picked == back {
@@ -135,10 +137,8 @@ fn open(screen: &mut Screen, number: u32, what: &str) {
     } else if picked == delete {
         let ask = t("Delete restore point %d?", &[&number]);
         let gone = t("It can't be undone.", &[]);
-        if !screen
-            .confirm(&ask, &[what, "", &gone], &delete)
-            .unwrap_or(false)
-        {
+        let sure = screen.confirm_or(&ask, &[what, "", &gone], &delete, &t("Keep it", &[]));
+        if !sure.unwrap_or(false) {
             return;
         }
         let title = t("Deleting restore point %d", &[&number]);
@@ -155,10 +155,8 @@ fn forget(screen: &mut Screen, name: &str) {
     );
     let frees = t("Deleting it frees its room, and can't be undone.", &[]);
     let delete = t("Delete it", &[]);
-    if screen
-        .confirm(&title, &[&what, &frees], &delete)
-        .unwrap_or(false)
-    {
+    let sure = screen.confirm_or(&title, &[&what, &frees], &delete, &t("Keep it", &[]));
+    if sure.unwrap_or(false) {
         let root = privilege::root("restore").verb("delete-old", &[name]);
         follow(screen, root, &t("Deleting %s", &[&name]));
     }
