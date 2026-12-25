@@ -41,7 +41,7 @@ fn program(pid: u32) -> Option<Program> {
     let line = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
     let mut words = line.split(|byte| *byte == 0);
     Some(Program {
-        automatic: words.any(|word| word.ends_with(AUTOMATIC)),
+        automatic: words.any(|word| word.strip_suffix(b"s").unwrap_or(word).ends_with(AUTOMATIC)),
         parent: fields.get(1)?.parse().ok()?,
         since: fields.get(19)?.parse().ok()?,
     })
