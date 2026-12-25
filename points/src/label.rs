@@ -106,10 +106,12 @@ impl Row {
                 t("After a change of programs on %s", &[&day])
             }
             Why::Update => match self.packages {
+                Some(1) => t("Before the update of %s, 1 package", &[&day]),
                 Some(count) => t("Before the update of %s, %d packages", &[&day, &count]),
                 None => t("Before the update of %s", &[&day]),
             },
             Why::Updated => match self.packages {
+                Some(1) => t("After the update of %s, 1 package", &[&day]),
                 Some(count) => t("After the update of %s, %d packages", &[&day, &count]),
                 None => t("After the update of %s", &[&day]),
             },
