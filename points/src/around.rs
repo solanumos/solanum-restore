@@ -108,6 +108,7 @@ fn create(args: &[&str]) -> Result<u32, String> {
 }
 
 fn close(pre: u32, description: &str) -> Result<u32, String> {
+    let _ = snapper(ROOT, &["cleanup", "number"]);
     let pre = pre.to_string();
     let kind = ["--type", "post", "--pre-number", &pre];
     create(&[&kind[..], &["--description", description]].concat())
@@ -161,8 +162,7 @@ pub fn after(hook: u32) -> Result<(), String> {
         return Ok(());
     }
     if let Ok(given) = env::var(GIVEN) {
-        finish(&given)?;
-        return tidy();
+        return finish(&given);
     }
     let Some((owner, automatic)) = owner(hook) else {
         return Ok(());
@@ -178,10 +178,5 @@ pub fn after(hook: u32) -> Result<(), String> {
         post: Some(post),
         open: false,
         ..taken
-    })?;
-    tidy()
-}
-
-fn tidy() -> Result<(), String> {
-    snapper(ROOT, &["cleanup", "number"]).map(drop)
+    })
 }
