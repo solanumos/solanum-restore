@@ -22,6 +22,7 @@ pub fn back(call: &Call, anyway: bool) -> Done {
     let number = restore_points::number(&call.args[0])
         .ok_or_else(|| t("That isn't a restore point's number", &[]))?;
     let _held = work::changing()?;
+    let _packages = work::packages()?;
     work::configured()?;
     let layout = Layout::read()?;
     let started = layout.started().is_some();

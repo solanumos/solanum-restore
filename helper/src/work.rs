@@ -1,4 +1,8 @@
 use std::error::Error;
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use restore_points::around;
@@ -14,19 +18,47 @@ use solanum_common::lock::{self, Busy, Held};
 use solanum_common::privilege::Call;
 use solanum_common::words::t;
 
+const PACKAGES: &str = "/var/lib/dpkg/lock-frontend";
+
 pub type Done = Result<(), Box<dyn Error>>;
 
 pub fn changing() -> Result<Held, String> {
     lock::changing("solanum-restore").map_err(busy)
 }
 
+fn waits() -> String {
+    t(
+        "An update or another change is running. Try again once it has finished",
+        &[],
+    )
+}
+
 pub fn busy(busy: Busy) -> String {
     match busy {
-        Busy::Held(_) => t(
-            "An update or another change is running. Try again once it has finished",
-            &[],
-        ),
+        Busy::Held(_) => waits(),
         other => other.to_string(),
+    }
+}
+
+pub fn packages() -> Result<Option<File>, String> {
+    let opened = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(PACKAGES);
+    let Ok(file) = opened else {
+        return Ok(None);
+    };
+    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+    lock.l_type = libc::F_WRLCK as libc::c_short;
+    lock.l_whence = libc::SEEK_SET as libc::c_short;
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &mut lock) } == 0 {
+        return Ok(Some(file));
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(libc::EAGAIN | libc::EACCES) => Err(waits()),
+        _ => Ok(None),
     }
 }
 
