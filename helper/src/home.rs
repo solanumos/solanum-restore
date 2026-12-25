@@ -69,7 +69,8 @@ fn leave_out(person: &Person, name: &str) {
     let path = person.home.join(name);
     let mut folder = path.parent();
     while let Some(at) = folder {
-        if !theirs(at, person.uid) {
+        let missing = at != person.home && fs::symlink_metadata(at).is_err();
+        if !missing && !theirs(at, person.uid) {
             return;
         }
         if at == person.home {
@@ -93,7 +94,7 @@ fn leave_out(person: &Person, name: &str) {
         path.to_string_lossy(),
         format!("{mode:o}"),
     );
-    let script = "umask 077 && { [ ! -d \"$1\" ] || rmdir \"$1\"; } \
+    let script = "umask 077 && mkdir -p \"${1%/*}\" && { [ ! -d \"$1\" ] || rmdir \"$1\"; } \
         && btrfs subvolume create \"$1\" && chmod \"$2\" \"$1\"";
     let args = [
         "--reuid",
