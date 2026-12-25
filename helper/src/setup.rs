@@ -3,7 +3,7 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, chown};
 use std::path::Path;
 
-use restore_points::around::{DEFAULTS, STEPS_BACK, SWITCH};
+use restore_points::around::{DEFAULTS, STEPS_BACK, SWITCH, steps_back};
 use restore_points::layout::{self, Layout};
 use restore_points::list::{self, HOME, ROOT, value};
 use restore_points::swap;
@@ -116,7 +116,7 @@ pub fn defaults(key: &str, value: impl Fn(&str) -> String) -> Result<(), String>
 fn apt(switch: impl Fn(&str) -> String) -> Result<(), String> {
     defaults(SWITCH, switch)?;
     let old = fs::read_to_string(DEFAULTS).map_err(failed(DEFAULTS))?;
-    let kept: Vec<&str> = old.lines().filter(|line| *line != STEPS_BACK).collect();
+    let kept: Vec<&str> = old.lines().filter(|line| !steps_back(line)).collect();
     let new = format!("{}\n{STEPS_BACK}\n", kept.join("\n"));
     if new == old {
         return Ok(());

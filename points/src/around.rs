@@ -10,7 +10,8 @@ use crate::list::{self, Kind, ROOT, snapper, value};
 pub const GIVEN: &str = "SOLANUM_POINT";
 pub const DEFAULTS: &str = "/etc/default/snapper";
 pub const SWITCH: &str = "DISABLE_APT_SNAPSHOT";
-pub const STEPS_BACK: &str = "[ ! -x /usr/bin/solanum-restore ] || DISABLE_APT_SNAPSHOT=yes";
+pub const STEPS_BACK: &str = r#"if [ -x /usr/bin/solanum-restore ] && { [ -n "${SOLANUM_POINT:-}" ] || apt-config dump 2>/dev/null | grep -q 'solanum-restore packages before'; }; then DISABLE_APT_SNAPSHOT=yes; fi"#;
+const STEPPED_BACK: &str = "[ ! -x /usr/bin/solanum-restore ] || DISABLE_APT_SNAPSHOT=yes";
 pub const PROGRAMS: &str = "apt";
 const UPDATE: &str = "update";
 const TAKEN: &str = "/run/solanum/packages-point";
@@ -86,10 +87,13 @@ fn write(taken: &Taken) -> Result<(), String> {
         .map_err(|error| t("Can't write %s: %s", &[&TAKEN, &error]))
 }
 
+pub fn steps_back(line: &str) -> bool {
+    line == STEPS_BACK || line == STEPPED_BACK
+}
+
 fn ours() -> bool {
     let text = fs::read_to_string(DEFAULTS).unwrap_or_default();
-    let steps_back = text.lines().any(|line| line == STEPS_BACK);
-    steps_back && value(&text, SWITCH) != Some("yes") && list::configured(ROOT)
+    text.lines().any(steps_back) && value(&text, SWITCH) != Some("yes") && list::configured(ROOT)
 }
 
 fn words(automatic: bool) -> &'static str {
