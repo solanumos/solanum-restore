@@ -63,10 +63,7 @@ fn run(root: Root, events: bool) -> Done {
     if !ending.ok() {
         match ending.code {
             Some(DISMISSED | NOT_ALLOWED) => {
-                eprintln!(
-                    "{}",
-                    t("No administrator allowed it, so nothing changed", &[])
-                )
+                eprintln!("{}", t("No password was given, so nothing changed", &[]))
             }
             _ if !ending.errors.trim().is_empty() => eprintln!("{}", ending.errors.trim()),
             _ => {}
