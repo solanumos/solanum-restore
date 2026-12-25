@@ -169,10 +169,10 @@ pub fn after(hook: u32) -> Result<(), String> {
     let Some(taken) = read().filter(|taken| taken.owner == owner && taken.open) else {
         return Ok(());
     };
-    let post = close(taken.pre, words(automatic))?;
     if let Some(old) = taken.post {
-        snapper(ROOT, &["delete", &old.to_string()])?;
+        let _ = snapper(ROOT, &["delete", &old.to_string()]);
     }
+    let post = close(taken.pre, words(automatic))?;
     write(&Taken {
         post: Some(post),
         open: false,
