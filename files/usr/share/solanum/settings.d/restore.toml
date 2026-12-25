@@ -103,7 +103,7 @@ events = true
 name = "delete"
 label = "Delete"
 asks = "sure"
-question = "Delete this restore point?\n%s, from %s. It can't be undone"
+question = "Delete this restore point? %s, from %s. It can't be undone"
 run = ["solanum-restore", "delete", "{id}", "--events"]
 events = true
 
@@ -137,7 +137,7 @@ detail = "when"
 name = "delete"
 label = "Delete"
 asks = "sure"
-question = "Delete this old system?\n%s, from %s. It frees its room, and can't be undone"
+question = "Delete this old system? %s, from %s. It frees its room, and can't be undone"
 run = ["solanum-restore", "delete", "{id}", "--events"]
 events = true
 
