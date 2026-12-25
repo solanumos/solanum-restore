@@ -87,13 +87,13 @@ pub fn waiting(json: bool) -> Done {
 pub fn restart() -> Option<String> {
     Some(match layout::restart_first()? {
         Some(number) => {
-            let words = t("Restart to use restore point %d", &[&number]);
+            let words = t("Restart to finish restoring point %d", &[&number]);
             match layout::kernel_note() {
                 Some(note) => format!("{words}. {note}"),
                 None => words,
             }
         }
-        None => t("Restart to finish going back to a restore point", &[]),
+        None => t("Restart to finish restoring an earlier point", &[]),
     })
 }
 
@@ -152,7 +152,7 @@ pub fn digits(rows: &[Row]) -> usize {
 }
 
 pub fn old_line(old: &Old, digits: usize) -> String {
-    let before = t("The system before you went back", &[]);
+    let before = t("The system before you restored", &[]);
     let date = label::short(&old.date);
     format!("{:>digits$}  {date}  {before}: {}", "", old.name)
 }
@@ -162,12 +162,12 @@ pub fn list(json: bool) -> Done {
     let went_back = layout::went_back();
     let restart = restart();
     let olds = old::read();
-    let before = t("The system before you went back", &[]);
+    let before = t("The system before you restored", &[]);
     if json {
         let points: Vec<_> = rows
             .iter()
             .map(|row| {
-                json!({"number": row.number, "after": row.after, "date": row.date,
+                json!({"number": row.number, "name": t("Point %d", &[&row.number]), "after": row.after, "date": row.date,
                     "when": label::short(&row.date), "kind": row.why.word(),
                     "label": row.label(), "packages": row.packages})
             })
@@ -276,7 +276,7 @@ pub fn compare(text: &str, json: bool, events: bool) -> Done {
     if json {
         println!("{}", seen.json());
     } else if events {
-        for line in seen.lines() {
+        for line in seen.window() {
             events::send(&Event::new(Kind::Text, &line));
         }
         events::send(&Event::new(Kind::Done, &t("Compared", &[])));

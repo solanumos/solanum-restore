@@ -80,6 +80,13 @@ impl Tally {
         }
         lines
     }
+
+    fn window(&self) -> Vec<String> {
+        let head = self.lines().into_iter().take(2);
+        let folders = self.folders.iter();
+        head.chain(folders.map(|(folder, count)| format!("{folder}: {count}")))
+            .collect()
+    }
 }
 
 pub struct Comparison {
@@ -237,9 +244,17 @@ impl Comparison {
     }
 
     pub fn lines(&self) -> Vec<String> {
+        self.told(Tally::lines)
+    }
+
+    pub fn window(&self) -> Vec<String> {
+        self.told(Tally::window)
+    }
+
+    fn told(&self, counted: fn(&Tally) -> Vec<String>) -> Vec<String> {
         let mut lines = match (&self.here, &self.tally) {
             (Some(here), _) => vec![here.clone()],
-            (None, Ok(tally)) => tally.lines(),
+            (None, Ok(tally)) => counted(tally),
             (None, Err(why)) => vec![why.clone()],
         };
         lines.extend(self.kernel.clone().or_else(|| self.note.clone()));

@@ -208,10 +208,10 @@ fn typed(lines: &[String], ask: &str, events: bool) -> String {
     line
 }
 
-fn accepted(risk: &str) -> bool {
+fn accepted(number: u32, risk: &str) -> bool {
     let ask = t(
-        "This is crucial: %s Restoring it anyway means you accept that risk.",
-        &[&risk],
+        "Restore point %d anyway? This is crucial: %s Restoring it means you accept that risk.",
+        &[&number, &risk],
     );
     let yes = t("Restore it anyway", &[]);
     events::ask(&Event::new(Kind::Choose, &ask).with(&[&yes])) == Answer::Given(yes)
@@ -243,6 +243,7 @@ pub fn back(text: &str, anyway: bool, events: bool) -> Done {
     }
     let seen = show::comparison(number);
     let mut lines = match &seen {
+        Ok(seen) if events => seen.window(),
         Ok(seen) => seen.lines(),
         Err(why) => vec![why.clone()],
     };
@@ -255,7 +256,7 @@ pub fn back(text: &str, anyway: bool, events: bool) -> Done {
                 &[&number, &number],
             ));
         }
-        if !accepted(risk) {
+        if !accepted(number, risk) {
             return Ok(unchanged(events));
         }
         lines.clear();
@@ -271,10 +272,18 @@ pub fn back(text: &str, anyway: bool, events: bool) -> Done {
             ),
         });
     }
-    let ask = t(
-        "To restore the system to point %d, type %d and press Enter. Anything else leaves it as it is.",
-        &[&number, &number],
-    );
+    let unknown = t("Nobody could compare it with today.", &[]);
+    let kept = seen.as_ref().map_or(&unknown, |seen| &seen.kept);
+    let ask = match events {
+        true => t(
+            "Restore the system to point %d? %s Type %d to restore it.",
+            &[&number, kept, &number],
+        ),
+        false => t(
+            "To restore the system to point %d, type %d and press Enter. Anything else leaves it as it is.",
+            &[&number, &number],
+        ),
+    };
     if typed(&lines, &ask, events).trim() != number.to_string() {
         return Ok(unchanged(events));
     }
