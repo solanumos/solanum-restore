@@ -14,7 +14,7 @@ pub const STEPS_BACK: &str = "[ ! -x /usr/bin/solanum-restore ] || DISABLE_APT_S
 pub const PROGRAMS: &str = "apt";
 const UPDATE: &str = "update";
 const TAKEN: &str = "/run/solanum/packages-point";
-const AUTOMATIC: &str = "unattended-upgr";
+const AUTOMATIC: &[u8] = b"/unattended-upgrade";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Owner {
@@ -23,7 +23,7 @@ struct Owner {
 }
 
 struct Program {
-    name: String,
+    automatic: bool,
     parent: u32,
     since: u64,
 }
@@ -37,10 +37,11 @@ struct Taken {
 
 fn program(pid: u32) -> Option<Program> {
     let text = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let (start, rest) = text.rsplit_once(')')?;
-    let fields: Vec<&str> = rest.split_whitespace().collect();
+    let fields: Vec<&str> = text.rsplit_once(')')?.1.split_whitespace().collect();
+    let line = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let mut words = line.split(|byte| *byte == 0);
     Some(Program {
-        name: start.split_once('(')?.1.to_string(),
+        automatic: words.any(|word| word.strip_suffix(b"s").unwrap_or(word).ends_with(AUTOMATIC)),
         parent: fields.get(1)?.parse().ok()?,
         since: fields.get(19)?.parse().ok()?,
     })
@@ -49,8 +50,8 @@ fn program(pid: u32) -> Option<Program> {
 fn owner(hook: u32) -> Option<(Owner, bool)> {
     let mut pid = program(hook)?.parent;
     let mut at = program(pid)?;
-    let automatic = at.name == AUTOMATIC;
-    let above = |at: &Program| program(at.parent).filter(|above| above.name == AUTOMATIC);
+    let automatic = at.automatic;
+    let above = |at: &Program| program(at.parent).filter(|above| above.automatic);
     while let Some(next) = above(&at).filter(|_| automatic) {
         (pid, at) = (at.parent, next);
     }
@@ -107,6 +108,7 @@ fn create(args: &[&str]) -> Result<u32, String> {
 }
 
 fn close(pre: u32, description: &str) -> Result<u32, String> {
+    let _ = snapper(ROOT, &["cleanup", "number"]);
     let pre = pre.to_string();
     let kind = ["--type", "post", "--pre-number", &pre];
     create(&[&kind[..], &["--description", description]].concat())
@@ -160,8 +162,7 @@ pub fn after(hook: u32) -> Result<(), String> {
         return Ok(());
     }
     if let Ok(given) = env::var(GIVEN) {
-        finish(&given)?;
-        return tidy();
+        return finish(&given);
     }
     let Some((owner, automatic)) = owner(hook) else {
         return Ok(());
@@ -169,18 +170,13 @@ pub fn after(hook: u32) -> Result<(), String> {
     let Some(taken) = read().filter(|taken| taken.owner == owner && taken.open) else {
         return Ok(());
     };
-    let post = close(taken.pre, words(automatic))?;
     if let Some(old) = taken.post {
-        snapper(ROOT, &["delete", &old.to_string()])?;
+        let _ = snapper(ROOT, &["delete", &old.to_string()]);
     }
+    let post = close(taken.pre, words(automatic))?;
     write(&Taken {
         post: Some(post),
         open: false,
         ..taken
-    })?;
-    tidy()
-}
-
-fn tidy() -> Result<(), String> {
-    snapper(ROOT, &["cleanup", "number"]).map(drop)
+    })
 }

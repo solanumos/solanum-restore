@@ -227,6 +227,9 @@ fn missing(number: u32, base: &Path, path: &str, relative: &Path) -> String {
         .map(|entry| clean(&entry.file_name().to_string_lossy()).to_string())
         .filter(|name| !name.starts_with('.'))
         .collect();
+    if names.is_empty() {
+        return t("%s isn't in snapshot %d", &[&path, &number]);
+    }
     names.sort_by_key(|name| name.to_lowercase());
     let more = names.len() > NAMES;
     names.truncate(NAMES);

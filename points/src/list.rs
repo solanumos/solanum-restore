@@ -1,6 +1,8 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
 
 use solanum_common::run::Limit;
 use solanum_common::words::t;
@@ -11,6 +13,8 @@ pub const ROOT: &str = "root";
 pub const HOME: &str = "home";
 pub const COUNTS: [&str; 3] = ["daily", "weekly", "monthly"];
 const SOCKET: &str = "/run/dbus/system_bus_socket";
+const COMPARING: &str = "Config is in use";
+const WAITS: u32 = 60;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -62,11 +66,19 @@ fn run(local: bool, config: &str, args: &[&str]) -> Result<String, String> {
     }
     all.extend(["-c", config]);
     all.extend_from_slice(args);
-    let output = Limit::secs(1800)
-        .most(256 << 20)
-        .english()
-        .capture("snapper", &all)
-        .map_err(|error| t("Can't run snapper: %s", &[&error]))?;
+    let ask = || {
+        let limit = Limit::secs(1800).most(256 << 20).english();
+        let output = limit.capture("snapper", &all);
+        output.map_err(|error| t("Can't run snapper: %s", &[&error]))
+    };
+    let mut output = ask()?;
+    for _ in 0..WAITS {
+        if output.ok() || !output.errors().contains(COMPARING) {
+            break;
+        }
+        thread::sleep(Duration::from_secs(1));
+        output = ask()?;
+    }
     if !output.ok() {
         let why = output.errors();
         return Err(t("snapper didn't %s: %s", &[&args.join(" "), &why.trim()]));
