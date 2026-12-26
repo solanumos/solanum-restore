@@ -11,7 +11,7 @@ use crate::work::{self, Done, say};
 
 fn awake() -> Option<Inhibitor> {
     let bus = Bus::system().ok()?;
-    let why = t("Going back to a restore point", &[]);
+    let why = t("Restoring an earlier point", &[]);
     let holds = [Hold::Sleep, Hold::Shutdown];
     Logind::new(&bus)
         .inhibit(&holds, "solanum-restore", &why)
@@ -22,6 +22,7 @@ pub fn back(call: &Call, anyway: bool) -> Done {
     let number = restore_points::number(&call.args[0])
         .ok_or_else(|| t("That isn't a restore point's number", &[]))?;
     let _held = work::changing()?;
+    let _packages = work::packages()?;
     work::configured()?;
     let layout = Layout::read()?;
     let started = layout.started().is_some();
@@ -43,7 +44,7 @@ pub fn back(call: &Call, anyway: bool) -> Done {
     }
     let running = work::running()?;
     let _awake = awake();
-    let kept = top::within(&layout.source, |top| {
+    let gone = top::within(&layout.source, |top| {
         if let Recovered::Finished(done) = swap::recover(top, running)? {
             return match done == number {
                 true => Ok(None),
@@ -73,7 +74,7 @@ pub fn back(call: &Call, anyway: bool) -> Done {
         }
         swap::go(top, number, old, running).map(Some)
     })?;
-    let mut words = t("Restart now to use restore point %d.", &[&number]);
+    let mut words = t("Restart now to finish restoring point %d.", &[&number]);
     if started {
         let nothing = t("Choose nothing in the boot menu this time.", &[]);
         words = format!("{words} {nothing}");
@@ -81,8 +82,15 @@ pub fn back(call: &Call, anyway: bool) -> Done {
     if let Some(note) = layout::kernel_note().or_else(|| kernels.note(number)) {
         words = format!("{words} {note}");
     }
-    if let Some(kept) = kept {
-        let stays = t("The old system stays as %s until you delete it.", &[&kept]);
+    if let Some(gone) = gone {
+        if gone.paused {
+            let paused = "Automatic updates are paused for a week, so the same update doesn't come back by itself. solanum-updates pause off ends that.";
+            words = format!("{words} {}", t(paused, &[]));
+        }
+        let stays = t(
+            "The old system stays as %s until you delete it.",
+            &[&gone.kept],
+        );
         words = format!("{words} {stays}");
     }
     say(Kind::Ok, &words);

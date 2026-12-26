@@ -81,7 +81,18 @@ fn take(screen: &mut Screen) {
     follow(screen, root, &t("Taking a restore point", &[]));
 }
 
-fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
+fn named(number: u32, what: &str) -> String {
+    match show::started_row() {
+        Some((at, Some(row))) if at == number => {
+            format!("{}  {}", label::short(&row.date), row.label())
+        }
+        _ => what.to_string(),
+    }
+}
+
+fn go(screen: &mut Screen, number: u32, what: &str, seen: Option<&Comparison>) {
+    let later = t("Not now", &[]);
+    let risk = seen.and_then(|seen| seen.kernel.as_deref());
     if let Some(risk) = risk {
         let title = t("Restore point %d", &[&number]);
         let crucial = t(
@@ -89,22 +100,26 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
             &[&risk],
         );
         let yes = t("Restore it anyway", &[]);
-        if !screen.confirm(&title, &[&crucial], &yes).unwrap_or(false) {
+        let sure = screen.confirm_or(&title, &[&crucial], &yes, &later);
+        if !sure.unwrap_or(false) {
             screen.notice(&t("Nothing changed", &[]));
             return;
         }
     }
     let ask = match risk {
-        Some(_) => t(
-            "To restore the system to point %d anyway, type %d",
-            &[&number, &number],
-        ),
-        None => t(
-            "To restore the system to point %d, type %d",
-            &[&number, &number],
-        ),
+        Some(_) => t("Restore the system to point %d anyway?", &[&number]),
+        None => t("Restore the system to point %d?", &[&number]),
     };
-    let typed = screen.input_as(&ask, &[], "", &t("restore it", &[]));
+    let kept = seen.map_or_else(
+        || t("Nobody could compare it with today.", &[]),
+        |seen| seen.kept.clone(),
+    );
+    let (point, then) = (named(number, what), t("Type %d to restore it.", &[&number]));
+    let mut lines = vec![point.as_str(), ""];
+    let accounts = seen.into_iter().flat_map(|seen| &seen.accounts);
+    lines.extend(accounts.map(String::as_str));
+    lines.extend([kept.as_str(), then.as_str()]);
+    let typed = screen.input_or(&ask, &lines, "", [&t("restore it", &[]), &later]);
     if !matches!(typed, Ok(Some(text)) if text.trim() == number.to_string()) {
         screen.notice(&t("Nothing changed", &[]));
         return;
@@ -114,9 +129,10 @@ fn go(screen: &mut Screen, number: u32, risk: Option<&str>) {
 }
 
 fn open(screen: &mut Screen, number: u32, what: &str) {
-    let (compared, kernel) = match show::compared(number, |number| asked(screen, number)) {
-        Ok(seen) => (seen.lines(), seen.kernel),
-        Err(why) => (vec![why], None),
+    let seen = show::compared(number, |number| asked(screen, number));
+    let compared = match &seen {
+        Ok(seen) => seen.lines(),
+        Err(why) => vec![why.clone()],
     };
     let mut lines = vec![what, ""];
     lines.extend(compared.iter().map(String::as_str));
@@ -127,18 +143,16 @@ fn open(screen: &mut Screen, number: u32, what: &str) {
         true => &both[..1],
         false => &both[..],
     };
-    let Ok(Some(picked)) = screen.choose(&title, &lines, choices) else {
+    let Ok(Some(picked)) = screen.choose_or(&title, &lines, choices, &t("Not now", &[])) else {
         return;
     };
     if picked == back {
-        go(screen, number, kernel.as_deref());
+        go(screen, number, what, seen.as_ref().ok());
     } else if picked == delete {
         let ask = t("Delete restore point %d?", &[&number]);
         let gone = t("It can't be undone.", &[]);
-        if !screen
-            .confirm(&ask, &[what, "", &gone], &delete)
-            .unwrap_or(false)
-        {
+        let sure = screen.confirm_or(&ask, &[what, "", &gone], &delete, &t("Keep it", &[]));
+        if !sure.unwrap_or(false) {
             return;
         }
         let title = t("Deleting restore point %d", &[&number]);
@@ -148,17 +162,15 @@ fn open(screen: &mut Screen, number: u32, what: &str) {
 }
 
 fn forget(screen: &mut Screen, name: &str) {
-    let title = t("The system before you went back", &[]);
+    let title = t("The system before you restored", &[]);
     let what = t(
-        "%s holds the system as it was before you went back.",
+        "%s holds the system as it was before you restored a point.",
         &[&name],
     );
     let frees = t("Deleting it frees its room, and can't be undone.", &[]);
     let delete = t("Delete it", &[]);
-    if screen
-        .confirm(&title, &[&what, &frees], &delete)
-        .unwrap_or(false)
-    {
+    let sure = screen.confirm_or(&title, &[&what, &frees], &delete, &t("Keep it", &[]));
+    if sure.unwrap_or(false) {
         let root = privilege::root("restore").verb("delete-old", &[name]);
         follow(screen, root, &t("Deleting %s", &[&name]));
     }
@@ -208,7 +220,7 @@ fn rows() -> Vec<Row> {
         rows.push(Row::heading(&t("Old systems", &[])));
     }
     for old in olds.into_iter().rev() {
-        let row = Row::opens(&t("The system before you went back", &[]));
+        let row = Row::opens(&t("The system before you restored", &[]));
         let row = row.detail(&label::short(&old.date));
         rows.push(row.on_change(move |_, screen| forget(screen, &old.name)));
     }

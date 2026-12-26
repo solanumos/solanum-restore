@@ -1,22 +1,65 @@
 use std::error::Error;
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
+use restore_points::around;
 use restore_points::compare;
 use restore_points::label;
 use restore_points::layout::{self, Layout};
-use restore_points::list::{self, Point, ROOT, Row};
+use restore_points::list::{self, HOME, Point, ROOT, Row};
 use restore_points::old;
 use restore_points::swap;
 use restore_points::top;
 use solanum_common::events::{self, Event, Kind};
-use solanum_common::lock::{self, Held};
+use solanum_common::lock::{self, Busy, Held};
 use solanum_common::privilege::Call;
 use solanum_common::words::t;
+
+const PACKAGES: &str = "/var/lib/dpkg/lock-frontend";
 
 pub type Done = Result<(), Box<dyn Error>>;
 
 pub fn changing() -> Result<Held, String> {
-    lock::changing("solanum-restore").map_err(|busy| busy.to_string())
+    lock::changing("solanum-restore").map_err(busy)
+}
+
+fn waits() -> String {
+    t(
+        "An update or another change is running. Try again once it has finished",
+        &[],
+    )
+}
+
+pub fn busy(busy: Busy) -> String {
+    match busy {
+        Busy::Held(_) => waits(),
+        other => other.to_string(),
+    }
+}
+
+pub fn packages() -> Result<Option<File>, String> {
+    let opened = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(PACKAGES);
+    let Ok(file) = opened else {
+        return Ok(None);
+    };
+    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+    lock.l_type = libc::F_WRLCK as libc::c_short;
+    lock.l_whence = libc::SEEK_SET as libc::c_short;
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &mut lock) } == 0 {
+        return Ok(Some(file));
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(libc::EAGAIN | libc::EACCES) => Err(waits()),
+        _ => Ok(None),
+    }
 }
 
 pub fn say(kind: Kind, text: &str) {
@@ -46,11 +89,11 @@ pub fn recover() -> Result<(), String> {
 pub fn restart_first(number: Option<u32>) -> String {
     match number {
         Some(number) => t(
-            "You went back to restore point %d. Restart first to use it.",
+            "You restored point %d. Restart first to finish it.",
             &[&number],
         ),
         None => t(
-            "You went back to a restore point. Restart first to use it.",
+            "You restored an earlier point. Restart first to finish it.",
             &[],
         ),
     }
@@ -74,12 +117,24 @@ pub fn own(layout: &Layout) -> Result<(), String> {
     }
 }
 
-pub fn take(call: &Call) -> Done {
-    let _held = changing()?;
+fn room() -> Result<Held, String> {
+    let held = changing()?;
     recover()?;
     ready()?;
     own(&Layout::read()?)?;
     trim();
+    Ok(held)
+}
+
+pub fn before(call: &Call) -> Done {
+    let _held = room()?;
+    let number = around::update(&call.args[0])?;
+    say(Kind::Ok, &t("Took restore point %s", &[&number]));
+    Ok(())
+}
+
+pub fn take(call: &Call) -> Done {
+    let _held = room()?;
     let words = match call.args.first() {
         Some(words) => words.clone(),
         None => t("Taken by hand", &[]),
@@ -95,6 +150,15 @@ pub fn compare(call: &Call) -> Done {
     let seen = compare::comparison(number)?;
     say(Kind::Text, &seen.json().to_string());
     Ok(())
+}
+
+fn erase(config: &str, numbers: &[u32]) -> Result<(), String> {
+    let deleting = t("Deleting. A big one can take a few minutes", &[]);
+    say(Kind::Busy, &deleting);
+    let numbers: Vec<String> = numbers.iter().map(u32::to_string).collect();
+    let mut args = vec!["delete", "--sync"];
+    args.extend(numbers.iter().map(String::as_str));
+    list::snapper(config, &args).map(drop)
 }
 
 pub fn delete(call: &Call) -> Done {
@@ -119,14 +183,37 @@ pub fn delete(call: &Call) -> Done {
         .into_iter()
         .filter(|row| numbers.contains(&row.number))
         .collect();
-    let numbers: Vec<String> = numbers.iter().map(u32::to_string).collect();
-    let mut args = vec!["delete", "--sync"];
-    args.extend(numbers.iter().map(String::as_str));
-    list::snapper(ROOT, &args)?;
+    erase(ROOT, &numbers)?;
     for row in &gone {
         let (name, date) = (row.label(), label::short(&row.date));
         let words = "Deleted restore point %d: %s, %s";
         say(Kind::Ok, &t(words, &[&row.number, &name, &date]));
+    }
+    Ok(())
+}
+
+pub fn delete_home(call: &Call) -> Done {
+    let _held = changing()?;
+    if !list::configured(HOME) {
+        return Err(t("/home has no snapshots", &[]).into());
+    }
+    let asked: Vec<u32> = call
+        .args
+        .iter()
+        .filter_map(|arg| restore_points::number(arg))
+        .collect();
+    let points = list::points(HOME)?;
+    let gone = |number: &&u32| points.iter().all(|point| point.number != **number);
+    if let Some(number) = asked.iter().find(gone) {
+        return Err(t("There's no snapshot %d of /home", &[number]).into());
+    }
+    erase(HOME, &asked)?;
+    for point in points.iter().filter(|point| asked.contains(&point.number)) {
+        let date = label::short(&point.date);
+        say(
+            Kind::Ok,
+            &t("Deleted the snapshot of /home from %s", &[&date]),
+        );
     }
     Ok(())
 }
@@ -187,14 +274,23 @@ pub fn keep(call: &Call) -> Done {
 
 const FULL: f64 = 0.85;
 const NEWEST: usize = 3;
+const WORTH: u64 = 100_000_000;
 
-fn used() -> Option<f64> {
+struct Space {
+    free: u64,
+    whole: u64,
+}
+
+fn space() -> Option<Space> {
     let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
     let root = c"/";
     if unsafe { libc::statvfs(root.as_ptr(), &mut stat) } != 0 || stat.f_blocks == 0 {
         return None;
     }
-    Some(1.0 - stat.f_bavail as f64 / stat.f_blocks as f64)
+    Some(Space {
+        free: stat.f_bavail * stat.f_frsize,
+        whole: stat.f_blocks * stat.f_frsize,
+    })
 }
 
 pub fn trim() {
@@ -214,10 +310,10 @@ pub fn trim() {
     }
     units.truncate(units.len().saturating_sub(NEWEST));
     for unit in units {
-        let Some(before) = used() else {
+        let Some(before) = space() else {
             return;
         };
-        if before < FULL {
+        if 1.0 - (before.free as f64 / before.whole as f64) < FULL {
             return;
         }
         let numbers: Vec<String> = unit.iter().map(u32::to_string).collect();
@@ -233,7 +329,8 @@ pub fn trim() {
                 &[&numbers.join(", ")],
             ),
         );
-        if !used().is_some_and(|after| before - after >= 0.01) {
+        let worth = WORTH.min(before.whole / 100);
+        if space().is_none_or(|after| after.free < before.free + worth) {
             let kept = "That freed no room, since other files fill the disk, so the other automatic restore points stay";
             say(Kind::Note, &t(kept, &[]));
             return;

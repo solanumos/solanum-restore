@@ -3,6 +3,7 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, chown};
 use std::path::Path;
 
+use restore_points::around::{DEFAULTS, STEPS_BACK, SWITCH, steps_back};
 use restore_points::layout::{self, Layout};
 use restore_points::list::{self, HOME, ROOT, value};
 use restore_points::swap;
@@ -18,13 +19,9 @@ use crate::work::{self, Done, say};
 
 const SNAPSHOTS: &str = "@snapshots";
 const FSTAB: &str = "/etc/fstab";
-const DEFAULTS: &str = "/etc/default/snapper";
 const TEMPLATE: &str = "/usr/share/snapper/config-templates/default";
-const TIMERS: [&str; 3] = [
-    "snapper-timeline.timer",
-    "snapper-boot.timer",
-    "snapper-cleanup.timer",
-];
+const TIMERS: [&str; 2] = ["snapper-timeline.timer", "snapper-cleanup.timer"];
+const AT_START: &str = "snapper-boot.timer";
 const ROOT_SETTINGS: [(&str, &str); 13] = [
     ("ALLOW_GROUPS", ""),
     ("SYNC_ACL", "no"),
@@ -116,6 +113,17 @@ pub fn defaults(key: &str, value: impl Fn(&str) -> String) -> Result<(), String>
     files::write(Path::new(DEFAULTS), new.as_bytes()).map_err(failed(DEFAULTS))
 }
 
+fn apt(switch: impl Fn(&str) -> String) -> Result<(), String> {
+    defaults(SWITCH, switch)?;
+    let old = fs::read_to_string(DEFAULTS).map_err(failed(DEFAULTS))?;
+    let kept: Vec<&str> = old.lines().filter(|line| !steps_back(line)).collect();
+    let new = format!("{}\n{STEPS_BACK}\n", kept.join("\n"));
+    if new == old {
+        return Ok(());
+    }
+    files::write(Path::new(DEFAULTS), new.as_bytes()).map_err(failed(DEFAULTS))
+}
+
 fn snapshots(layout: &Layout) -> Result<(), String> {
     let folder = Path::new("/.snapshots");
     if layout.snapshots_apart {
@@ -196,7 +204,7 @@ pub fn write(config: &str, settings: &[(&str, &str)]) -> Result<(), String> {
     register(config)
 }
 
-fn root_config() -> Result<Option<String>, String> {
+fn root_config() -> Result<bool, String> {
     let path = Path::new("/etc/snapper/configs").join(ROOT);
     if let Ok(text) = fs::read_to_string(&path) {
         register(ROOT)?;
@@ -208,10 +216,10 @@ fn root_config() -> Result<Option<String>, String> {
             fs::set_permissions(&path, fs::Permissions::from_mode(SHOWN))
                 .map_err(failed(&path.display().to_string()))?;
         }
-        return Ok(ours.then(|| value(&text, "TIMELINE_CREATE").unwrap_or("yes").to_string()));
+        return Ok(ours);
     }
     write(ROOT, &ROOT_SETTINGS)?;
-    Ok(Some(String::from("yes")))
+    Ok(true)
 }
 
 fn off() -> bool {
@@ -233,23 +241,18 @@ fn systemctl(args: &[&str]) -> Result<(), String> {
     }
 }
 
-fn timers(boot: bool) -> Result<(), String> {
-    let now = Path::new("/run/systemd/system").exists();
-    let (mut on, mut off) = (vec!["enable"], vec!["disable"]);
-    if now {
-        on.push("--now");
-        off.push("--now");
+fn timer(verb: &str, names: &[&str]) -> Result<(), String> {
+    let mut args = vec![verb];
+    if Path::new("/run/systemd/system").exists() {
+        args.push("--now");
     }
-    on.extend([TIMERS[0], TIMERS[2]]);
-    match boot {
-        true => on.push(TIMERS[1]),
-        false => off.push(TIMERS[1]),
-    }
-    systemctl(&on)?;
-    if !boot {
-        systemctl(&off)?;
-    }
-    Ok(())
+    args.extend(names);
+    systemctl(&args)
+}
+
+fn timers() -> Result<(), String> {
+    timer("enable", &TIMERS)?;
+    timer("disable", &[AT_START])
 }
 
 pub fn switch(call: &Call) -> Done {
@@ -258,13 +261,13 @@ pub fn switch(call: &Call) -> Done {
     work::ready()?;
     work::own(&Layout::read()?)?;
     let on = call.args[0] == "on";
-    let (create, apt) = match on {
+    let (create, off) = match on {
         true => ("TIMELINE_CREATE=yes", "no"),
         false => ("TIMELINE_CREATE=no", "yes"),
     };
     list::snapper(ROOT, &["set-config", create])?;
-    defaults("DISABLE_APT_SNAPSHOT", |_| apt.to_string())?;
-    timers(on)?;
+    apt(|_| off.to_string())?;
+    timers()?;
     say(
         Kind::Ok,
         &match (on, list::configured(HOME)) {
@@ -300,10 +303,18 @@ fn ancestor(pid: u32) -> bool {
 }
 
 pub fn setup(call: &Call) -> Done {
+    set_up(call.args.first(), timers)
+}
+
+pub fn refresh(_: &Call) -> Done {
+    set_up(None, || timer("disable", &[AT_START]))
+}
+
+fn set_up(words: Option<&String>, timers: impl Fn() -> Result<(), String>) -> Done {
     let _held = match lock::changing("solanum-restore") {
         Ok(held) => Some(held),
         Err(Busy::Held(holder)) if ancestor(holder.pid) => None,
-        Err(busy) => return Err(busy.to_string().into()),
+        Err(busy) => return Err(work::busy(busy).into()),
     };
     let layout = Layout::read()?;
     work::own(&layout)?;
@@ -332,9 +343,10 @@ pub fn setup(call: &Call) -> Done {
     share(Path::new("/.snapshots"))?;
     let made = !list::configured(ROOT) || (layout.home_apart && !list::configured(HOME));
     let ours = root_config()?;
-    match &ours {
-        Some(create) => timers(create != "no")?,
-        None => say(
+    apt(|was| if was == "yes" { was } else { "no" }.to_string())?;
+    match ours {
+        true => timers()?,
+        false => say(
             Kind::Warn,
             &t(
                 "The snapper config for / wasn't made by solanum-restore, so its settings and timers stay as they are",
@@ -346,7 +358,7 @@ pub fn setup(call: &Call) -> Done {
         share(Path::new("/home/.snapshots"))?;
     }
     if list::points(ROOT)?.is_empty() && !off() {
-        let words = match call.args.first() {
+        let words = match words {
             Some(words) => words.clone(),
             None => t("First restore point", &[]),
         };
@@ -358,8 +370,8 @@ pub fn setup(call: &Call) -> Done {
     say(
         Kind::Ok,
         &match ours {
-            Some(_) => t("Restore points are set up", &[]),
-            None => t("Restore points use the snapper config that was there", &[]),
+            true => t("Restore points are set up", &[]),
+            false => t("Restore points use the snapper config that was there", &[]),
         },
     );
     Ok(())

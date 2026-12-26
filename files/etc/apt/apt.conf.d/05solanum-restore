@@ -1,1 +1,2 @@
-DPkg::Pre-Invoke { "if [ -e /run/solanum/restore-point ] || findmnt -no FSROOT / 2>/dev/null | grep -q '^/@-'; then echo 'You went back to an earlier restore point, so packages stay as they are until you restart.' >&2; exit 1; fi"; };
+DPkg::Pre-Invoke { "if [ -e /run/solanum/restore-point ] || findmnt -no FSROOT / 2>/dev/null | grep -q '^/@-'; then echo 'You restored an earlier point, so packages stay as they are until you restart.' >&2; exit 1; fi"; "[ ! -x /usr/bin/solanum-restore ] || /usr/bin/solanum-restore packages before $PPID || true"; };
+DPkg::Post-Invoke { "[ ! -x /usr/bin/solanum-restore ] || /usr/bin/solanum-restore packages after $PPID || true"; };

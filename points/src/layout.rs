@@ -152,7 +152,7 @@ pub fn starts(layout: &Layout) -> Result<(), String> {
             .any(|option| option.starts_with("subvolid="))
         {
             return Err(t(
-                "/etc/fstab starts / by subvolid=, so going back wouldn't change what starts. It needs subvol=@ instead.",
+                "/etc/fstab starts / by subvolid=, so restoring a point wouldn't change what starts. It needs subvol=@ instead.",
                 &[],
             ));
         }
@@ -164,7 +164,7 @@ pub fn starts(layout: &Layout) -> Result<(), String> {
         return match Menu::read()?.starts_ours() {
             true => Ok(()),
             false => Err(t(
-                "GRUB's menu doesn't start / from subvol=@, so going back wouldn't change what starts",
+                "GRUB's menu doesn't start / from subvol=@, so restoring a point wouldn't change what starts",
                 &[],
             )),
         };
@@ -173,7 +173,7 @@ pub fn starts(layout: &Layout) -> Result<(), String> {
     for flag in root_flags(&line) {
         if flag.starts_with("subvolid=") {
             return Err(t(
-                "The kernel's command line starts / by subvolid=, so going back wouldn't change what starts",
+                "The kernel's command line starts / by subvolid=, so restoring a point wouldn't change what starts",
                 &[],
             ));
         }

@@ -1,19 +1,23 @@
 use std::cmp::Ordering;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 
+use solanum_common::run::Limit;
 use solanum_common::words::t;
 
 use crate::menu::Menu;
 
 const RUNNING: &str = "/proc/sys/kernel/osrelease";
 const TODAY: &str = "/usr/lib/modules";
+const COPYING: u64 = 600;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kernels {
     Fine,
     Other(String),
     Older(String),
+    Lent(String),
     Missing,
 }
 
@@ -101,13 +105,18 @@ pub fn check(boot: &Path, point: &Path, started: bool) -> Kernels {
         modules.extend(names(&point.join("lib/modules")));
     }
     let newest = kernels.first().cloned();
-    kernels.retain(|kernel| modules.contains(kernel) && !another(point, kernel));
-    let Some(first) = kernels.first() else {
-        return Kernels::Missing;
-    };
     let menu = Menu::read().ok();
     let starts = menu.as_ref().and_then(Menu::kernel).map(str::to_string);
-    let starts = starts.or(newest).filter(|kernel| kernels.contains(kernel));
+    let starts = starts.or(newest);
+    let lent = starts
+        .clone()
+        .filter(|kernel| kernels.contains(kernel) && !modules.contains(kernel))
+        .filter(|kernel| Path::new(TODAY).join(kernel).join("modules.dep").exists());
+    kernels.retain(|kernel| modules.contains(kernel) && !another(point, kernel));
+    let Some(first) = kernels.first() else {
+        return lent.map_or(Kernels::Missing, Kernels::Lent);
+    };
+    let starts = starts.filter(|kernel| kernels.contains(kernel));
     let now = running().filter(|kernel| started && kernels.contains(kernel));
     let wanted = now.or(starts.clone()).unwrap_or_else(|| first.clone());
     match menu.and_then(|menu| menu.starting(&wanted)) {
@@ -118,10 +127,36 @@ pub fn check(boot: &Path, point: &Path, started: bool) -> Kernels {
     }
 }
 
+pub fn lend(kernel: &str, point: &Path) -> Result<(), String> {
+    let (from, to) = (
+        Path::new(TODAY).join(kernel),
+        point.join("usr/lib/modules").join(kernel),
+    );
+    if let Some(folder) = to.parent() {
+        let _ = fs::create_dir_all(folder);
+    }
+    let args = [
+        OsStr::new("-aT"),
+        OsStr::new("--reflink=auto"),
+        from.as_os_str(),
+        to.as_os_str(),
+    ];
+    let copied = Limit::secs(COPYING).english().capture("cp", &args);
+    let why = match copied {
+        Ok(output) if output.ok() => return Ok(()),
+        Ok(output) => output.errors().trim().to_string(),
+        Err(error) => error.to_string(),
+    };
+    Err(t(
+        "Can't put Linux %s into the restore point: %s",
+        &[&kernel, &why],
+    ))
+}
+
 impl Kernels {
     pub fn words(&self, number: u32) -> Option<String> {
         match self {
-            Kernels::Fine | Kernels::Other(_) => None,
+            Kernels::Fine | Kernels::Other(_) | Kernels::Lent(_) => None,
             Kernels::Older(kernel) => Some(t(
                 "Restore point %d lacks the newest kernel's modules. At every start until the next update, choose Linux %s in the boot menu's advanced options.",
                 &[&number, kernel],
@@ -134,12 +169,16 @@ impl Kernels {
     }
 
     pub fn note(&self, number: u32) -> Option<String> {
-        let Kernels::Other(kernel) = self else {
-            return None;
-        };
-        Some(t(
-            "Restore point %d runs with Linux %s, so the computer starts with that one until the next update.",
-            &[&number, kernel],
-        ))
+        match self {
+            Kernels::Other(kernel) => Some(t(
+                "Restore point %d runs with Linux %s, so the computer starts with that one until the next update.",
+                &[&number, kernel],
+            )),
+            Kernels::Lent(kernel) => Some(t(
+                "None of the kernels in restore point %d are in /boot any more, so it runs with Linux %s until the next update.",
+                &[&number, kernel],
+            )),
+            _ => None,
+        }
     }
 }
